@@ -13,7 +13,7 @@ from app.routers import (
     achievements, ads, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, payments,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification,
+    users, xp, groups, safety, media, calls, verification, life, follow, reels, word,
 )
 from app.services.ledger import bootstrap_ledger
 from app.ws import lobby as ws_lobby
@@ -31,6 +31,11 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         bootstrap_ledger(db)
+        try:                       # tidy up anything that expired while the server was off
+            from app.services import life as _life
+            _life.purge_expired(db)
+        except Exception as e:
+            print(f"[life purge at start failed] {e}")
         if settings.admin_usernames:
             from app.models.user import User as _User
             for uname in settings.admin_usernames:
@@ -41,7 +46,42 @@ async def lifespan(app: FastAPI):
             db.commit()
     finally:
         db.close()
+    import asyncio
+
+    async def _purge_loop():
+        """Every 20 minutes delete lifestyle posts older than 3 days."""
+        while True:
+            await asyncio.sleep(1200)
+            def _once():
+                with SessionLocal() as s:
+                    from app.services import life as _l
+                    return _l.purge_expired(s)
+            try:
+                await asyncio.to_thread(_once)
+            except Exception as e:
+                print(f"[life purge failed] {e}")
+
+    from app.services import word as _word, word_push as _wp
+    _wp.set_loop(asyncio.get_running_loop())
+
+    async def _word_loop():
+        """Every 4 seconds: Word Battle timers, abandoned games, stale invites."""
+        while True:
+            await asyncio.sleep(4)
+            def _tick():
+                with SessionLocal() as s:
+                    return _word.tick(s)
+            try:
+                for mid in await asyncio.to_thread(_tick):
+                    await asyncio.to_thread(_wp.notify, mid)
+            except Exception as e:
+                print(f"[word tick failed] {e}")
+
+    task = asyncio.create_task(_purge_loop())
+    word_task = asyncio.create_task(_word_loop())
     yield
+    task.cancel()
+    word_task.cancel()
 
 
 app = FastAPI(title=settings.APP_NAME, version="1.0.0", lifespan=lifespan)
@@ -84,6 +124,11 @@ app.include_router(safety.router)
 app.include_router(media.router)
 app.include_router(calls.router)
 app.include_router(verification.router)
+app.include_router(life.router)
+app.include_router(follow.router)
+app.include_router(reels.router)
+app.include_router(reels.public)
+app.include_router(word.router)
 
 # --- WEBSOCKET ROUTERS ---
 app.include_router(ws_lobby.router)

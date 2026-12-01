@@ -1,0 +1,5 @@
+
+# A plain file named "env" holding secrets must never be committed
+env
+backend/env
+*.env

@@ -43,6 +43,8 @@ def block_user(user_id: str, me: User = Depends(get_current_user), db: Session =
         or_((Friendship.requester_id == me.id) & (Friendship.addressee_id == user_id),
             (Friendship.requester_id == user_id) & (Friendship.addressee_id == me.id))
     ).delete(synchronize_session=False)
+    from app.services.follow import remove_between
+    remove_between(db, me.id, user_id)       # nobody follows anybody after a block
     db.commit()
     return {"ok": True}
 
@@ -76,7 +78,7 @@ class ReportIn(BaseModel):
 @router.post("/report")
 def report(data: ReportIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     guard(request, "report", 20, 24 * 3600, me.id)
-    if data.target_type not in ("user", "message", "status"):
+    if data.target_type not in ("user", "message", "status", "post", "reel"):
         raise HTTPException(400, "Unknown report type.")
     reason = data.reason.strip().lower().replace(" ", "_")[:40]
     if reason not in REASONS:
@@ -97,6 +99,18 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
         if not (in_dm or in_group):          # you can only report what you could see
             raise HTTPException(404, "Message not found.")
         reported = m.sender_id
+    elif data.target_type == "reel":
+        from app.models.reels import Reel
+        rl = db.get(Reel, data.target_id)
+        if not rl:
+            raise HTTPException(404, "Reel not found.")
+        reported = rl.user_id
+    elif data.target_type == "post":
+        from app.models.life import LifePost
+        lp = db.get(LifePost, data.target_id)
+        if not lp:
+            raise HTTPException(404, "Post not found.")
+        reported = lp.user_id
     else:
         s = db.get(Status, data.target_id)
         if not s:
@@ -232,6 +246,9 @@ def delete_account(data: DeleteIn, request: Request, me: User = Depends(get_curr
     if app_ids:   # ID documents are wiped; payment/audit rows stay for accounting
         db.query(VerificationDocument).filter(VerificationDocument.application_id.in_(app_ids)).update(
             {"data": None, "deleted_at": datetime.now(timezone.utc)}, synchronize_session=False)
+    from app.services import life as _life, reels as _reels
+    _life.purge_user(db, uid)
+    _reels.purge_user(db, uid)
     # 2) anonymise the account row so game/ledger history keeps working
     me.email = f"deleted-{uid}@deleted.invalid"
     me.username = f"deleted_{uid[:8]}"

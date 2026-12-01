@@ -69,6 +69,14 @@ def award_xp(
     if amount <= 0:
         return {"xp_total": 0, "level": 1, "level_up": False}
 
+    # Premium members earn 1.5x XP.
+    try:
+        from app.services.premium import is_premium
+        if is_premium(db, user_id):
+            amount = max(1, int(amount * 1.5))
+    except Exception:
+        pass
+
     user = db.get(User, user_id)
     if not user or not user.profile:
         return {"xp_total": 0, "level": 1, "level_up": False}

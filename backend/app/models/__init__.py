@@ -19,6 +19,15 @@ from app.models.presence import RoomPresence  # noqa: F401
 from app.models.safety import (  # noqa: F401
     EmailCode, MediaFile, UserBlock, UserPhoto, UserReport, UserSafety,
 )
+from app.models.word import (  # noqa: F401
+    WordGuess, WordMatch, WordQueue, WordRound, WordStat,
+)
+from app.models.reels import (  # noqa: F401
+    Reel, ReelComment, ReelLike, ReelView, UserFollow,
+)
+from app.models.life import (  # noqa: F401
+    CreatorAward, CreatorStat, LifeComment, LifeLike, LifePost, LifeView,
+)
 from app.models.verification import (  # noqa: F401
     VerificationApplication, VerificationAuditLog, VerificationDocument,
     VerificationPayment, VerificationReview,

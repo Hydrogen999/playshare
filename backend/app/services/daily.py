@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.daily import DailyReward
 from app.services.ledger import grant_tokens
+from app.services.premium import is_premium
 from app.services.xp import award_xp
 
 # Reward per day in the 7-day cycle
@@ -27,7 +28,23 @@ def _days_ago(dt: datetime) -> int:
     return (today - dt.date()).days
 
 
+def _multiplier(db: Session, user_id: str) -> int:
+    """Premium members get double daily rewards."""
+    return 2 if is_premium(db, user_id) else 1
+
+
 def get_state(db: Session, user_id: str) -> dict:
+    """Daily state. Premium users see (and get) double rewards."""
+    state = _get_state_base(db, user_id)
+    m = _multiplier(db, user_id)
+    if m != 1:
+        state["next_reward"] = state["next_reward"] * m
+        state["rewards_preview"] = [r * m for r in state["rewards_preview"]]
+    state["premium_bonus"] = m != 1
+    return state
+
+
+def _get_state_base(db: Session, user_id: str) -> dict:
     """Return current daily reward state — can they claim? what's next?"""
     row = db.get(DailyReward, user_id)
     if not row:
@@ -101,7 +118,7 @@ def claim(db: Session, user_id: str) -> dict:
             new_streak = 1
 
     day_in_cycle = ((new_streak - 1) % CYCLE_LEN) + 1
-    reward = REWARDS[day_in_cycle - 1]
+    reward = REWARDS[day_in_cycle - 1] * _multiplier(db, user_id)
 
     row.streak = new_streak
     row.last_claimed_at = _utcnow()

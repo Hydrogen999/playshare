@@ -26,6 +26,13 @@ New tables are created automatically by `Base.metadata.create_all` on the next s
 | **Verified accounts** | Full feature: application, private evidence, Flutterwave $50 fee, admin review, audit log, blue tick derived from the approved application |
 | Age: no minimum | Signup birthday (when sent) and `/safety/birthday` require age 13+ |
 
+## Signup crash on the live database (found from your Render log)
+`IntegrityError: null value in column "last_seen" of relation "profiles" violates not-null constraint`.
+Your code says `profiles.last_seen` may be empty, but the real Neon table was created with NOT NULL, and `create_all` never changes existing columns. So every new signup failed. Two fixes (either works, doing both is fine):
+- Code (in this zip): new profiles now get `last_seen = now`.
+- Database, instant, no redeploy: in the Neon SQL editor run
+  `ALTER TABLE profiles ALTER COLUMN last_seen DROP NOT NULL;`
+
 ## Deploy (Render)
 1. Replace your repo files with this folder (or copy `backend/` over it) and push. `requirements.txt` gained `google-auth` and `requests`.
 2. Existing env vars stay. **New / optional env vars** (Render dashboard > Environment):
@@ -50,3 +57,35 @@ I could not run the server, a database, a phone, Flutterwave or a real call from
 - **Refunds** are manual (Flutterwave dashboard). Duplicate payments are flagged `duplicate_paid`.
 - **Old JWTs stay valid after a password reset** (stateless tokens). Tell me if you want sessions that can be revoked.
 - **Google Play**: selling the verification badge through an outside web checkout can break Play's billing policy. Check before publishing.
+
+
+## Round 8: Premium bonuses, Lifestyle feed for verified accounts
+- **Premium now really gives** 2x daily rewards (`services/daily.py`) and 1.5x XP (`services/xp.py`). Before, only the website text promised them.
+- **Lifestyle** (verified accounts only post; everyone can watch, like, comment, report, block):
+  - Tables: `life_posts`, `life_views`, `life_likes`, `life_comments`, `creator_stats`, `creator_awards` (auto-created).
+  - Routes under `/api/v1/life`: `GET /feed`, `GET /users/{id}`, `POST /posts` (photo or video + caption), `DELETE /posts/{id}`, `POST /posts/{id}/view|like`, comments, `GET /me/dashboard`, `GET /awards`.
+  - **3-day lifetime:** a post is hidden the moment it expires and physically deleted (with its file) by a background job every 20 minutes and at start-up. Owners (and admins) can delete earlier.
+  - **Views:** one per person per post, never the author's own, blocked users excluded, rate-limited. Lifetime views are summed over all of a creator's posts and never go down when posts expire.
+  - **Awards (lifetime views, YouTube-style):** 100K Silver Creator Award, 1M Gold Creator Award, 5M Platinum Creator Award, 10M Diamond Creator Award, 50M Master Creator Award, 100M Ruby Diamond Award, 500M Royal Diamond Award, 1B Billion Club Award. Earning one stores the award and sends an in-app notification; the top award shows next to the creator's name. Edit the list in `services/life_rules.py` to change names or numbers.
+  - Reports accept `target_type: "post"`; account deletion removes everything a user posted.
+- Tests: 23 backend logic tests now (award ladder, 3-day expiry).
+- Watch the database size: posts store their photo/video in the database (max 30 MB each, 10 posts per user per day).
+
+## Round 9: Followers and Reels (Instagram-style)
+- **Follow system** (one-way): table `user_follows`; routes under `/api/v1/follow`: `POST/DELETE /{user_id}`, `GET /stats/{user_id}`, `GET /{user_id}/followers`, `GET /{user_id}/following`. Follow sends an in-app notification. Blocking someone removes follows both ways; blocked users cannot follow you.
+- **Reels** (any user posts a short video, up to 30 MB, 20 per day): tables `reels`, `reel_views`, `reel_likes`, `reel_comments`; routes under `/api/v1/reels`: `GET /feed?tab=foryou|following`, `GET /users/{id}`, `POST` (video + caption + allow_download), `DELETE /{id}`, `/{id}/view|like|share`, comments. One view per person per reel (never your own). "For you" ranks fresh and popular reels (shares > comments > likes > views, decaying with age); "Following" shows people you follow.
+- **Public share page** `GET /r/{id}`: a plain page that plays the reel in any browser, so shared links work outside the app.
+- Reports accept `target_type: "reel"`; deleting an account removes reels, follows and likes.
+- Tests: 26 backend logic tests (ranking, paging, text cleaning added).
+
+## Round 10: Word Battle, notifications fix
+- **Word Battle** (real two-player, server-controlled). Tables `word_matches`, `word_rounds`, `word_guesses`, `word_queue`, `word_stats` (auto-created). Routes under `/api/v1/word`: `GET /active`, `GET /matches/{id}`, `POST /rooms`, `POST /join {code}`, `POST /invite/{user_id}`, `POST /matches/{id}/accept|decline|word|guess|respond|leave`, `POST|DELETE /matchmake`, `GET /history|stats|leaderboard`.
+  - **Round flow:** the creator enters a real English word (checked against a 98,809-word list in `app/data/words.txt.gz`, built from the Hunspell en_US dictionary by `tools/build_wordlist.py`) and an optional hint; the server scrambles it. The other player gets exactly 2 attempts (enforced by a unique database key, repeats are refused without costing an attempt). If they fail twice or run out of time the challenge goes back to the creator ("rescue"): they respond, the answer is revealed and they earn the stumper + response bonus. Roles swap each round; 6 rounds per match.
+  - **Secrecy:** the secret word is only ever placed in the creator's copy of the state, and in everyone's copy once the round is over.
+  - **Scoring (server only, edit in `services/word_rules.py`):** correct 10, first-try +2, stumper 5, response +3, streak +2 per previous consecutive win (max +10). Wins, points, win rate and a leaderboard are stored.
+  - **Real time:** every change is pushed to both players over the existing websocket (`word:state`), the app also re-reads the match every 4 s, and `GET /word/active` resumes a match after a disconnect or app restart.
+  - **Timers and abandoned games:** a background job (every 4 s) enforces: 60 s to choose a word, 60 s to guess, 20 s to respond; two missed turns in a row forfeits the match; a match nobody touches for 5 minutes is ended (the online player wins); stale invites (2 min), rooms (15 min) and queue entries (90 s) expire.
+  - **Fair play:** only the two players can see or act on a match; blocked users cannot be invited or paired; one active match per person; room-code guessing is rate limited.
+- **Bug fixed:** `GET /me/notifications` declared `payload: str` but returned an object, which would crash as soon as any notification existed. Now `dict`.
+- `.gitignore` now ignores a plain file named `env` (that was how the Flutterwave key leaked).
+- Tests: 33 backend logic tests (word validation, scrambling, anagram answers, scoring, roles, room codes, 98k word list).
