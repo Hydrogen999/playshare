@@ -218,3 +218,127 @@ class Ice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------ lifestyle feed
+life = load("life_rules")
+
+
+class Life(unittest.TestCase):
+    def test_award_ladder_is_increasing_and_named(self):
+        needs = [n for n, _ in life.AWARDS]
+        self.assertEqual(needs, sorted(set(needs)))
+        self.assertEqual(life.AWARDS[0], (100_000, "Silver Creator Award"))
+        self.assertEqual(life.AWARDS[1], (1_000_000, "Gold Creator Award"))
+        self.assertEqual(life.AWARDS[2][0], 5_000_000)
+        self.assertTrue(all(name for _, name in life.AWARDS))
+
+    def test_new_awards_only_when_crossed(self):
+        self.assertEqual(life.new_awards(999_999, 1_000_000), [(1_000_000, "Gold Creator Award")])
+        self.assertEqual(life.new_awards(1_000_000, 1_000_001), [])
+        self.assertEqual([n for n, _ in life.new_awards(0, 5_000_000)], [100_000, 1_000_000, 5_000_000])   # bulk jump
+        self.assertEqual(life.new_awards(10, 20), [])
+
+    def test_progress(self):
+        p = life.progress_to_next(0)
+        self.assertEqual((p["next_name"], p["remaining"], p["percent"]), ("Silver Creator Award", 100_000, 0.0))
+        p = life.progress_to_next(3_000_000)
+        self.assertEqual(p["next_name"], "Platinum Creator Award")
+        self.assertEqual(p["percent"], 50.0)
+        self.assertEqual(life.progress_to_next(2_000_000_000)["percent"], 100.0)
+
+    def test_three_day_lifetime(self):
+        from datetime import datetime, timedelta, timezone
+        t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(life.expires_at(t) - t, timedelta(days=3))
+        self.assertEqual(life.seconds_left(life.expires_at(t), now=t), 3 * 86400)
+        self.assertEqual(life.seconds_left(life.expires_at(t), now=t + timedelta(days=4)), 0)
+
+
+# ------------------------------------------------------------ reels
+reels_rules = load("reels_rules")
+
+
+class Reels(unittest.TestCase):
+    def test_fresh_and_popular_ranks_higher(self):
+        s = reels_rules.score
+        self.assertGreater(s(100, 50, 10, 5, 1), s(100, 50, 10, 5, 48))        # newer beats older
+        self.assertGreater(s(1000, 300, 80, 40, 5), s(10, 1, 0, 0, 5))          # popular beats unseen
+        self.assertGreater(s(0, 0, 0, 1, 1), s(0, 1, 0, 0, 1))                  # a share outweighs a like
+
+    def test_paging(self):
+        items = list(range(25))
+        a, n = reels_rules.page(items, 0, 10)
+        self.assertEqual((a, n), (list(range(10)), 10))
+        b, n = reels_rules.page(items, 20, 10)
+        self.assertEqual((b, n), ([20, 21, 22, 23, 24], None))
+        self.assertEqual(reels_rules.page(items, 99, 10), ([], None))
+
+    def test_text_cleaning(self):
+        self.assertEqual(reels_rules.clean_comment("  a   b \n c "), "a b c")
+        self.assertEqual(len(reels_rules.clean_caption("x" * 5000)), 1000)
+
+
+# ------------------------------------------------------------ word battle
+import random as _random
+
+wr = load("word_rules")
+
+
+class WordBattle(unittest.TestCase):
+    words = frozenset({"cat", "act", "tac", "listen", "silent", "enlist", "tinsel", "apple", "planet"})
+
+    def test_word_validation(self):
+        self.assertEqual(wr.validate_word("Apple", self.words), ("apple", None))
+        for bad in ("ap", "a" * 13, "aaaa", "app le", "app1e", "zzzzz", ""):
+            self.assertIsNotNone(wr.validate_word(bad, self.words)[1], bad)
+        self.assertEqual(wr.validate_word("nazi", frozenset({"nazi"}))[0], None)   # block list wins
+
+    def test_real_wordlist_loads(self):
+        w = wr.wordlist()
+        self.assertIsNotNone(w)
+        self.assertGreater(len(w), 50000)
+        self.assertIn("planet", w)
+        self.assertEqual(wr.validate_word("planets")[1], None)
+        self.assertIsNotNone(wr.validate_word("qxqxqx")[1])
+
+    def test_scramble_never_equals_word_and_keeps_letters(self):
+        rng = _random.Random(7)
+        for w in ("apple", "listen", "aab", "abc", "noon", "level"):
+            s = wr.scramble(w, rng)
+            self.assertNotEqual(s, w)
+            self.assertEqual(sorted(s), sorted(w))
+
+    def test_guess_checking_accepts_exact_and_real_anagrams_only(self):
+        self.assertTrue(wr.is_correct("LISTEN", "listen", self.words))
+        self.assertTrue(wr.is_correct("silent", "listen", self.words))        # real anagram
+        self.assertFalse(wr.is_correct("netsil", "listen", self.words))       # not a word
+        self.assertFalse(wr.is_correct("planet", "listen", self.words))
+        self.assertFalse(wr.is_correct("", "listen", self.words))
+
+    def test_scoring(self):
+        s = wr.score_round("solved", 1, 0, 0, False)
+        self.assertEqual((s["guesser"], s["creator"]), (12, 0))               # 10 + first-try 2
+        s = wr.score_round("solved", 2, 0, 0, False)
+        self.assertEqual(s["guesser"], 10)
+        s = wr.score_round("solved", 2, 3, 0, False)
+        self.assertEqual(s["guesser"], 16)                                    # 10 + streak 6
+        s = wr.score_round("solved", 2, 99, 0, False)
+        self.assertEqual(s["guesser"], 20)                                    # streak capped at 10
+        s = wr.score_round("failed", 2, 5, 0, True)
+        self.assertEqual((s["guesser"], s["creator"], s["guesser_streak"]), (0, 8, 0))   # 5 + 3
+        s = wr.score_round("failed", 2, 0, 0, False)
+        self.assertEqual(s["creator"], 5)
+        s = wr.score_round("skipped", 0, 2, 2, False)
+        self.assertEqual((s["guesser"], s["creator"], s["creator_streak"]), (0, 0, 0))
+
+    def test_roles_alternate_and_winner(self):
+        self.assertEqual([wr.creator_for_round(n, "a", "b") for n in (1, 2, 3, 4)], ["a", "b", "a", "b"])
+        self.assertEqual(wr.winner_of("a", "b", 10, 4), "a")
+        self.assertEqual(wr.winner_of("a", "b", 4, 10), "b")
+        self.assertIsNone(wr.winner_of("a", "b", 7, 7))
+
+    def test_room_codes(self):
+        c = wr.new_code(_random.Random(1))
+        self.assertEqual(len(c), 6)
+        self.assertTrue(all(ch not in "0O1IL" for ch in c))

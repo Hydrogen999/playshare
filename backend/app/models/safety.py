@@ -35,7 +35,7 @@ class UserReport(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     reporter_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
-    target_type: Mapped[str] = mapped_column(String(12), nullable=False)   # user | message | status
+    target_type: Mapped[str] = mapped_column(String(12), nullable=False)   # user | message | status | post | reel
     target_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     reported_user_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     reason: Mapped[str] = mapped_column(String(40), nullable=False)

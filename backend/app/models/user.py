@@ -59,7 +59,11 @@ class Profile(Base):
     country: Mapped[str] = mapped_column(String(2), default="", nullable=False)
     
     # 🟢 THIS IS WHERE last_seen BELONGS
-    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Default to "now" so a new profile can be inserted even if the live database
+    # column was created as NOT NULL (it was, on your Neon database).
+    last_seen: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=lambda: datetime.now(timezone.utc)
+    )
     
     # --- NEW: Chat Auto-Clear Settings ---
     chat_retention_days: Mapped[int] = mapped_column(Integer, default=1, nullable=False)

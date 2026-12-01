@@ -57,7 +57,7 @@ class SendDMIn(BaseModel):
 class NotificationOut(BaseModel):
     id: str
     type: str
-    payload: str
+    payload: dict = {}
     read: bool
     created_at: str
 
