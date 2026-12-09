@@ -89,3 +89,20 @@ I could not run the server, a database, a phone, Flutterwave or a real call from
 - **Bug fixed:** `GET /me/notifications` declared `payload: str` but returned an object, which would crash as soon as any notification existed. Now `dict`.
 - `.gitignore` now ignores a plain file named `env` (that was how the Flutterwave key leaked).
 - Tests: 33 backend logic tests (word validation, scrambling, anagram answers, scoring, roles, room codes, 98k word list).
+
+## Round 11: dollars + USDT, business ads, admin console
+**Prices (all US dollars):** Premium $3 / month, $30 / year (save $6) in `services/premium.py`; ad packages 1 day $3, 1 week $15, 1 month $50, 6 months $240, 1 year $420 in `services/promo_rules.py`; verification $50. Edit those files to change prices.
+
+**Paying:** one checkout for Premium, ads and verification. Methods are switched on by environment variables:
+- USDT (crypto) through NOWPayments: `NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET`, optional `NOWPAYMENTS_PAY_CURRENCY` (default `usdttrc20`), `PUBLIC_BASE_URL` (e.g. https://playshare.onrender.com). In the NOWPayments dashboard set the IPN callback to `<PUBLIC_BASE_URL>/api/v1/pay/nowpayments/ipn` and copy the IPN secret into Render.
+- Card / Google Pay in USD through Flutterwave: your existing `FLW_*` settings. Your existing Flutterwave webhook now also settles card payments for Premium and ads (references starting `chk_`).
+- A payment is only ever marked paid after the provider confirms it: the USDT webhook signature is checked AND NOWPayments' API is asked; card payments use verify_by_reference. Underpaying never activates anything.
+- The old naira Paystack Premium checkout is retired (the website /premium page can no longer buy; Premium is bought in the app).
+
+**Ads:** routes under `/api/v1/promo`. Free users get one ad after every 2 reels and after every 2 stories; unskippable for 10 seconds; Premium users never get ads. Targeting by country (matches the profile country text), fair rotation, one view per person per 5 minutes, clicks/skips/completes counted once. Admin approval is required before an ad goes live; rejected ads are marked "refund due" and a console admin marks them refunded after sending the money back from the provider. Five reports pause an ad for review.
+
+**Admin console (separate from the app):** open `https://<your-site>/console`. Own accounts (not app users), password + authenticator code (2FA), 30 minute sessions, lockout after 5 wrong tries, audit log of every action, optional `CONSOLE_ALLOWED_IPS`. Create the first admin on the server (Render shell): `python -m scripts.create_console_admin you@example.com` (you choose the password; it prints a 2FA secret to add to Google Authenticator). Set `CONSOLE_SECRET` to a long random string. The dashboard shows revenue (today / 7 days / month / all time, by source, 30-day chart), active (24h / 7d / 30d), inactive, banned, premium vs free, verified, plus queues for ads, verification, reports and refunds, and user search with ban / unban.
+The in-app admin card was removed. The old role-based `/verification/admin/*` endpoints still exist; do not give any app account the admin role if you do not need it.
+
+**Tests:** 42 backend logic tests (ad rules, targeting, 2FA against the official test vector, signed tokens, USDT signature and amount checks).
+**Not tested:** the database code, routes, NOWPayments and Flutterwave calls, and the console in a browser (I had no server). Test with small amounts first.

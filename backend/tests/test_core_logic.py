@@ -342,3 +342,97 @@ class WordBattle(unittest.TestCase):
         c = wr.new_code(_random.Random(1))
         self.assertEqual(len(c), 6)
         self.assertTrue(all(ch not in "0O1IL" for ch in c))
+
+
+# ------------------------------------------------------------ ads, console security, usdt payments
+import time as _time
+
+pr = load("promo_rules")
+ca = load("console_auth")
+gr = load("gateway_rules")
+
+
+class Promo(unittest.TestCase):
+    def test_prices_grow_with_duration_but_cost_less_per_day(self):
+        cents = [p["price_cents"] for p in pr.PACKAGES]
+        per_day = [p["price_cents"] / p["days"] for p in pr.PACKAGES]
+        self.assertEqual(cents, sorted(cents))
+        self.assertEqual(per_day, sorted(per_day, reverse=True))
+        self.assertEqual(pr.package("month")["price_cents"], 5000)
+        self.assertEqual(pr.money(300), "$3")
+        self.assertEqual(pr.money(1550), "$15.50")
+
+    def test_cta_links_are_always_safe(self):
+        self.assertEqual(pr.build_cta("website", "https://shop.example.com/a")[0], "https://shop.example.com/a")
+        self.assertEqual(pr.build_cta("whatsapp", "+234 801 234 5678")[0], "https://wa.me/2348012345678")
+        self.assertEqual(pr.build_cta("call", "+1 (555) 123-4567")[0], "tel:+15551234567")
+        for t, v in (("website", "javascript:alert(1)"), ("website", "http://insecure.com"), ("maps", "ftp://x.y"),
+                     ("whatsapp", "12"), ("call", "abc"), ("evil", "https://x.com")):
+            self.assertIsNotNone(pr.build_cta(t, v)[1], (t, v))
+
+    def test_country_targeting(self):
+        self.assertTrue(pr.targets_user([], None))                       # worldwide reaches everyone
+        self.assertTrue(pr.targets_user(["nigeria"], " Nigeria "))
+        self.assertFalse(pr.targets_user(["nigeria"], "Ghana"))
+        self.assertFalse(pr.targets_user(["nigeria"], ""))               # unknown country never matches a targeted ad
+        self.assertEqual(pr.clean_countries([" Nigeria", "nigeria", "UK", ""]), ["nigeria", "uk"])
+
+    def test_rotation_favours_less_seen_campaigns(self):
+        rng = _random.Random(3)
+        c = [{"id": "old", "impressions": 100000}, {"id": "new", "impressions": 0}]
+        picks = [pr.pick(c, rng)["id"] for _ in range(300)]
+        self.assertGreater(picks.count("new"), picks.count("old"))
+        self.assertIsNone(pr.pick([]))
+
+
+class Console(unittest.TestCase):
+    def test_tokens_expire_and_cannot_be_forged(self):
+        t = ca.make_token("admin-1", "s3cret", 60, now=1000)
+        self.assertEqual(ca.read_token(t, "s3cret", now=1030), "admin-1")
+        self.assertIsNone(ca.read_token(t, "s3cret", now=1100))                  # expired
+        self.assertIsNone(ca.read_token(t, "other-secret", now=1030))            # wrong key
+        body, sig = t.split(".")
+        self.assertIsNone(ca.read_token(body + "." + sig[:-2] + "AA", "s3cret", now=1030))
+        self.assertIsNone(ca.read_token("garbage", "s3cret"))
+
+    def test_totp_matches_the_rfc_test_vector_and_rejects_bad_codes(self):
+        import base64
+        secret = base64.b32encode(b"12345678901234567890").decode()                # RFC 6238 test secret
+        self.assertEqual(ca.totp_code(secret, 59, digits=8)[-6:], "287082")          # RFC value 94287082
+        now = 1_700_000_000
+        code = ca.totp_code(secret, now)
+        self.assertTrue(ca.verify_totp(secret, code, now))
+        self.assertTrue(ca.verify_totp(secret, code, now + 30))                      # one step of clock drift
+        self.assertFalse(ca.verify_totp(secret, code, now + 300))
+        for bad in ("", "abc123", "12345", "1234567"):
+            self.assertFalse(ca.verify_totp(secret, bad, now))
+
+    def test_password_strength(self):
+        self.assertIsNotNone(ca.strong_password("short1A"))
+        self.assertIsNotNone(ca.strong_password("alllowercase1234"))
+        self.assertIsNone(ca.strong_password("Correct-Horse-Battery-9"))
+
+
+class UsdtPayments(unittest.TestCase):
+    SECRET = "ipn-secret"
+
+    def test_signature_is_checked(self):
+        payload = {"payment_id": 5, "order_id": "abc", "payment_status": "finished", "price_amount": 3}
+        sig = gr.sign_ipn(payload, self.SECRET)
+        self.assertTrue(gr.ipn_is_genuine(payload, sig, self.SECRET))
+        self.assertTrue(gr.ipn_is_genuine({**payload}, sig.upper(), self.SECRET))
+        self.assertFalse(gr.ipn_is_genuine({**payload, "price_amount": 1}, sig, self.SECRET))   # body tampered
+        self.assertFalse(gr.ipn_is_genuine(payload, "deadbeef", self.SECRET))
+        self.assertFalse(gr.ipn_is_genuine(payload, None, self.SECRET))
+        self.assertFalse(gr.ipn_is_genuine(payload, sig, ""))                                   # no secret configured
+
+    def test_judging_uses_amount_currency_and_order(self):
+        good = {"order_id": "o1", "payment_status": "finished", "price_amount": 3, "price_currency": "usd"}
+        self.assertEqual(gr.judge_payment(good, 300, "o1"), "paid")
+        self.assertEqual(gr.judge_payment({**good, "price_amount": 2.5}, 300, "o1"), "failed")   # paid less
+        self.assertEqual(gr.judge_payment({**good, "price_currency": "eur"}, 300, "o1"), "failed")
+        self.assertEqual(gr.judge_payment(good, 300, "other"), "failed")                         # someone else's order
+        self.assertEqual(gr.judge_payment({**good, "payment_status": "waiting"}, 300, "o1"), "pending")
+        self.assertEqual(gr.judge_payment({**good, "payment_status": "confirming"}, 300, "o1"), "pending")
+        self.assertEqual(gr.judge_payment({**good, "payment_status": "partially_paid"}, 300, "o1"), "underpaid")
+        self.assertEqual(gr.judge_payment({**good, "payment_status": "expired"}, 300, "o1"), "failed")

@@ -19,6 +19,9 @@ from app.models.presence import RoomPresence  # noqa: F401
 from app.models.safety import (  # noqa: F401
     EmailCode, MediaFile, UserBlock, UserPhoto, UserReport, UserSafety,
 )
+from app.models.money import Checkout, RevenueEvent  # noqa: F401
+from app.models.promo import AdCampaign, AdEvent  # noqa: F401
+from app.models.console import AdminAccount, AdminAudit  # noqa: F401
 from app.models.word import (  # noqa: F401
     WordGuess, WordMatch, WordQueue, WordRound, WordStat,
 )

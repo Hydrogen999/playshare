@@ -78,7 +78,7 @@ class ReportIn(BaseModel):
 @router.post("/report")
 def report(data: ReportIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     guard(request, "report", 20, 24 * 3600, me.id)
-    if data.target_type not in ("user", "message", "status", "post", "reel"):
+    if data.target_type not in ("user", "message", "status", "post", "reel", "ad"):
         raise HTTPException(400, "Unknown report type.")
     reason = data.reason.strip().lower().replace(" ", "_")[:40]
     if reason not in REASONS:
@@ -99,6 +99,15 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
         if not (in_dm or in_group):          # you can only report what you could see
             raise HTTPException(404, "Message not found.")
         reported = m.sender_id
+    elif data.target_type == "ad":
+        from app.models.promo import AdCampaign
+        ad = db.get(AdCampaign, data.target_id)
+        if not ad:
+            raise HTTPException(404, "Ad not found.")
+        reported = ad.advertiser_id
+        n = db.query(UserReport).filter(UserReport.target_type == "ad", UserReport.target_id == ad.id, UserReport.status == "open").count()
+        if n >= 4:                      # this report is the 5th: pause the ad until an admin looks at it
+            ad.paused = True
     elif data.target_type == "reel":
         from app.models.reels import Reel
         rl = db.get(Reel, data.target_id)

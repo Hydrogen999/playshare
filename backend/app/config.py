@@ -47,6 +47,18 @@ class Settings(BaseSettings):
     # into this one environment variable. Empty = pushes are skipped.
     FCM_SERVICE_ACCOUNT_JSON: str = ""
 
+    # Payments in dollars. USDT (crypto) through NOWPayments; cards/Google Pay through Flutterwave (USD).
+    NOWPAYMENTS_API_KEY: str = ""
+    NOWPAYMENTS_IPN_SECRET: str = ""
+    NOWPAYMENTS_PAY_CURRENCY: str = "usdttrc20"     # which USDT network the invoice uses ("" = customer chooses any coin)
+    NOWPAYMENTS_BASE_URL: str = "https://api.nowpayments.io/v1"
+    PUBLIC_BASE_URL: str = ""                         # e.g. https://playshare.onrender.com (used for payment callbacks)
+
+    # Separate admin console (web) - its own accounts, its own secret.
+    CONSOLE_SECRET: str = ""                          # long random string; falls back to SECRET_KEY if empty
+    CONSOLE_ALLOWED_IPS: str = ""                     # comma separated; empty = any IP (password + 2FA still required)
+    CONSOLE_TOKEN_MINUTES: int = 30
+
     @property
     def turn_list(self) -> list[str]:
         return [u.strip() for u in self.TURN_URLS.split(",") if u.strip()]

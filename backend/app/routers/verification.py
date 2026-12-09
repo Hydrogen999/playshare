@@ -51,9 +51,13 @@ def delete_document(app_id: str, doc_id: str, db: Session = Depends(get_db), me:
     return _run(svc.delete_document, db, me.id, app_id, doc_id)
 
 
+class PayIn(BaseModel):
+    method: str = "card"     # "usdt" (crypto) or "card"
+
+
 @router.post("/applications/{app_id}/pay")
-def pay(app_id: str, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    return _run(svc.start_payment, db, me, app_id)
+def pay(app_id: str, data: PayIn | None = None, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
+    return _run(svc.start_payment, db, me, app_id, (data.method if data else "card"))
 
 
 @router.post("/applications/{app_id}/sync")

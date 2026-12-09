@@ -171,6 +171,16 @@ async def flw_webhook(request: Request, db: Session = Depends(get_db)):
             except PaymentUnavailable:
                 raise HTTPException(status_code=503, detail="Try again later")   # Flutterwave will resend
             return {"ok": True}
+        if tx_ref and str(tx_ref).startswith("chk_"):
+            # Premium / ads paid by card in dollars.
+            from starlette.concurrency import run_in_threadpool
+            from app.services import checkout as _co
+            from app.services.verification_payments import PaymentUnavailable
+            try:
+                await run_in_threadpool(_co.settle_card, db, str(tx_ref))
+            except PaymentUnavailable:
+                raise HTTPException(status_code=503, detail="Try again later")
+            return {"ok": True}
         if tx_ref:
             await flw_verify(db, tx_ref)
 

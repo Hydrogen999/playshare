@@ -79,6 +79,11 @@ def _owned(db: Session, user_id: str, app_id: str, *, lock: bool = False) -> App
 
 
 # ---------------------------------------------------------------- user side
+def _any_payment_method() -> bool:
+    from app.services import gateway
+    return bool(gateway.methods())
+
+
 def get_status(db: Session, user_id: str) -> dict:
     apps = db.query(App).filter(App.user_id == user_id).order_by(App.created_at.desc()).all()
     current = apps[0] if apps else None
@@ -86,7 +91,7 @@ def get_status(db: Session, user_id: str) -> dict:
     return {
         "status": current.status if current else "not_applied",
         "fee_cents": rules.FEE_CENTS, "currency": rules.FEE_CURRENCY,
-        "can_apply": active is None, "payments_enabled": fp.configured(),
+        "can_apply": active is None, "payments_enabled": _any_payment_method(),
         "application": _public(db, current) if current else None,
         "history": [{"id": a.id, "status": a.status, "created_at": a.created_at.isoformat(),
                      "decided_at": a.decided_at.isoformat() if a.decided_at else None,
@@ -157,7 +162,14 @@ def delete_document(db: Session, user_id: str, app_id: str, doc_id: str) -> dict
     return _public(db, a)
 
 
-def start_payment(db: Session, user: User, app_id: str) -> dict:
+def start_payment(db: Session, user: User, app_id: str, method: str = "card") -> dict:
+    if method == "usdt":
+        from app.services import checkout as co
+        try:
+            r = co.create(db, user, "verification", app_id, "usdt")
+        except co.CheckoutError as e:
+            raise VerificationError(e.status_code, e.message) from None
+        return {"checkout_url": r["url"], "amount_cents": r["amount_cents"], "currency": "USD"}
     a = _owned(db, user.id, app_id, lock=True)
     if a.status != rules.PAYMENT_PENDING:
         raise VerificationError(409, "This application does not need a payment.")
@@ -228,6 +240,9 @@ def settle_by_reference(db: Session, tx_ref: str, verify=None) -> str:
             if app.status == rules.PAYMENT_PENDING:
                 app.status = rules.next_status(app.status, "payment_confirmed")
             _audit(db, None, "payment_confirmed", app.id)
+            from app.models.money import RevenueEvent
+            db.add(RevenueEvent(kind="verification", user_id=app.user_id, amount_cents=pay.amount_cents,
+                                provider="flutterwave", ref=pay.id))
     elif state in ("failed", "cancelled"):
         result = "failed"; pay.status = "failed"
         _audit(db, None, "payment_failed", app.id)

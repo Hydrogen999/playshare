@@ -33,5 +33,4 @@ backend/.env.*
 Thumbs.db
 
 # Logs
-*.logbackend/env
-.env
+*.log
