@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.avatars import is_valid_avatar
-from app.countries import is_valid_country
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.user import User
@@ -36,8 +35,8 @@ def update_profile(
 
     if data.country is not None:
         c = data.country.strip().upper()
-        if c and not is_valid_country(c):
-            raise HTTPException(status_code=400, detail="Pick a country from the list")
+        if c and len(c) != 2:
+            raise HTTPException(status_code=400, detail="Country must be 2-letter code")
         user.profile.country = c
 
     if data.chat_retention_days is not None:

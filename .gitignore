@@ -33,4 +33,5 @@ backend/.env.*
 Thumbs.db
 
 # Logs
-*.log
+*.log*.zip
+*.zip

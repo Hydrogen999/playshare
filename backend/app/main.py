@@ -10,10 +10,10 @@ from app import models  # noqa: F401
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.routers import (
-    achievements, ads, auth, avatars, battlepass, chess, daily, dm,
+    achievements, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, payments,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification, life, follow, reels, word, promo, pay, console,
+    users, xp, groups, safety, media, calls, verification, life, follow, reels, word,
 )
 from app.services.ledger import bootstrap_ledger
 from app.ws import lobby as ws_lobby
@@ -54,8 +54,7 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(1200)
             def _once():
                 with SessionLocal() as s:
-                    from app.services import life as _l, promo as _p
-                    _p.end_expired(s)
+                    from app.services import life as _l
                     return _l.purge_expired(s)
             try:
                 await asyncio.to_thread(_once)
@@ -124,15 +123,13 @@ app.include_router(groups.router)
 app.include_router(safety.router)
 app.include_router(media.router)
 app.include_router(calls.router)
+app.include_router(ai.router)
 app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)
 app.include_router(reels.router)
 app.include_router(reels.public)
 app.include_router(word.router)
-app.include_router(promo.router)
-app.include_router(pay.router)
-app.include_router(console.router)
 
 # --- WEBSOCKET ROUTERS ---
 app.include_router(ws_lobby.router)
@@ -311,39 +308,3 @@ def verification_done():
         "<div style='max-width:340px;padding:24px'><h2>Thank you</h2>"
         "<p>Your payment is being confirmed. Go back to the app to see your verification status.</p></div></body>"
     )
-
-
-@app.get("/pay/done")
-def pay_done():
-    """Where the payment pages send people afterwards (Premium, ads, verification)."""
-    from fastapi.responses import HTMLResponse
-    return HTMLResponse(
-        "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
-        "<title>Payment</title>"
-        "<body style='font-family:system-ui;background:#0b0b14;color:#fff;display:flex;min-height:100vh;"
-        "align-items:center;justify-content:center;text-align:center;margin:0'>"
-        "<div style='max-width:340px;padding:24px'><h2>Thank you</h2>"
-        "<p>We are confirming your payment. Go back to the app: it updates by itself in a moment.</p></div></body>"
-    )
-
-
-_CONSOLE_DIR = FRONTEND_DIR / "console"
-_CONSOLE_HEADERS = {
-    "Cache-Control": "no-store",
-    "X-Frame-Options": "DENY",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "X-Robots-Tag": "noindex, nofollow",
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
-                               "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
-}
-
-
-@app.get("/console", include_in_schema=False)
-def console_page():
-    return FileResponse(_CONSOLE_DIR / "index.html", headers=_CONSOLE_HEADERS)
-
-
-@app.get("/console/app.js", include_in_schema=False)
-def console_js():
-    return FileResponse(_CONSOLE_DIR / "app.js", media_type="application/javascript", headers=_CONSOLE_HEADERS)

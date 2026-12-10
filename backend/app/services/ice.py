@@ -21,6 +21,11 @@ STUN = [
 ]
 
 
+def turn_configured() -> bool:
+    """False means calls only have STUN, so many mobile-data calls will fail to connect."""
+    return bool(settings.turn_list and (settings.TURN_SECRET or (settings.TURN_USERNAME and settings.TURN_CREDENTIAL)))
+
+
 def build_ice_servers(user_id: str, now: float | None = None) -> list[dict]:
     servers = list(STUN)
     urls = settings.turn_list

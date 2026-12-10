@@ -16,7 +16,8 @@ from app.models.token import TokenAccount, LedgerTransaction, LedgerEntry
 from app.models.user import User, Profile
 from app.security import decode_token
 from app.models.social import Friendship
-from app.services import fcm
+from app.services import call_log, fcm
+from app.services.ratelimit import hit
 from app.services.media import is_own_media_url
 from app.services.safety import blocked_ids, can_see, check_interaction, is_blocked, peek_safety
 from app.services.userextra import extras
@@ -29,14 +30,20 @@ MAX_FRAME_CHARS = 64 * 1024
 MAX_CONTENT_LEN = 1000
 MAX_URL_LEN = 2048
 
-CALL_EVENTS = {"call:offer", "call:answer", "call:ice-candidate", "call:end", "call:reject"}
+CALL_EVENTS = {"call:offer", "call:answer", "call:ringing", "call:ice-candidate", "call:end", "call:reject"}
 CALL_FIELDS = (
     "type", "call_type", "call_id", "sdp", "candidate", "is_missed",
     "offer", "answer", "is_video",
 )
 
 PENDING_CALL_TTL = 45          # seconds a call stays "ringing" for a phone that is asleep
-CALL_PAIR_TTL = 4 * 3600
+CALL_PAIR_TTL = 4 * 3600       # safety net: a call can never be tracked longer than this
+RING_TIMEOUT = 45              # server gives up on an unanswered call (apps also time out at 30s)
+RINGING_ACK_WAIT = 5           # callee app must say "call:ringing" within this, else we push-wake it
+CALL_RECONNECT_GRACE = 25      # a call in progress survives a signalling drop this long
+CALL_OFFERS_PER_MIN = 8        # anti-spam: calls one person can start per minute
+CALL_OFFERS_PER_PAIR = 3       # ...and to the same person
+MAX_BUFFERED_SIGNALS = 80      # offer + ICE kept for a phone that is still waking up
 
 
 class DMHub:
@@ -44,8 +51,8 @@ class DMHub:
         self.active_connections: dict[str, set[WebSocket]] = {}
         # calls waiting for a sleeping phone: callee_id -> {"caller", "msgs", "expires"}
         self.pending_calls: dict[str, dict] = {}
-        # calls in progress: frozenset({a, b}) -> started timestamp
-        self.calls: dict[frozenset, float] = {}
+        # calls ringing or in progress: frozenset({a, b}) -> state dict
+        self.calls: dict[frozenset, dict] = {}
 
     def is_online(self, user_id) -> bool:
         return str(user_id) in self.active_connections
@@ -81,14 +88,90 @@ class DMHub:
             asyncio.create_task(asyncio.to_thread(self._update_last_seen, user_id, now))
             asyncio.create_task(self._drop_calls_of(user_id))
 
+    # ------------------------------------------------------------------ calls
+    def call_of(self, user_id: str):
+        """The call this person is in (ringing or talking), or None."""
+        for pair, c in self.calls.items():
+            if user_id in pair:
+                return pair, c
+        return None
+
+    def _forget(self, pair):
+        """Stop tracking a call and cancel its timers. Returns the call state."""
+        c = self.calls.pop(pair, None)
+        if c is None:
+            return None
+        me = asyncio.current_task()
+        for key in ("ring_task", "push_task"):
+            task = c.get(key)
+            if task is not None and task is not me and not task.done():
+                task.cancel()
+        pend = self.pending_calls.get(c["callee"])
+        if pend and pend["caller"] == c["caller"]:
+            self.pending_calls.pop(c["callee"], None)
+        return c
+
+    async def _log_end(self, c, status: str):
+        if c and c.get("log_id"):
+            await asyncio.to_thread(call_log.finish, c["log_id"], status)
+
+    async def end_unanswered(self, pair, status: str = "missed"):
+        """Nobody picked up (or someone vanished while it rang): close the call
+        cleanly for BOTH people and leave a missed-call message in the chat."""
+        c = self._forget(pair)
+        if c is None:
+            return
+        caller, callee = c["caller"], c["callee"]
+        ctype = "video" if c["is_video"] else "audio"
+        try:
+            out = await asyncio.to_thread(_save_missed_call, caller, callee, ctype)
+            await self.send_to_users([caller, callee], out)
+        except Exception:
+            logger.exception("DB error saving missed call")
+        await self.send_to_user(caller, {"type": "call:end", "sender_id": callee, "is_missed": True, "call_type": ctype})
+        await self.send_to_user(callee, {"type": "call:end", "sender_id": caller, "is_missed": True, "call_type": ctype})
+        if not self.is_online(callee):
+            asyncio.create_task(asyncio.to_thread(_push_call_end, callee))
+        await self._log_end(c, status)
+
+    async def end_answered(self, pair, gone_id: str):
+        """A call in progress lost one side for good: tell the other side."""
+        c = self._forget(pair)
+        if c is None:
+            return
+        other = c["callee"] if gone_id == c["caller"] else c["caller"]
+        await self.send_to_user(other, {"type": "call:end", "sender_id": gone_id})
+        await self._log_end(c, "completed")
+
     async def _drop_calls_of(self, user_id: str):
-        """A phone that vanished mid-call: tell the other side so it does not hang."""
-        for pair in [p for p in self.calls if user_id in p]:
-            self.calls.pop(pair, None)
-            (other,) = tuple(pair - {user_id}) or (None,)
-            if other:
-                await self.send_to_user(other, {"type": "call:end", "sender_id": user_id})
-        self.pending_calls.pop(user_id, None)
+        """This person's connection vanished.
+
+        * Ringing, and they are the one being called: the phone is probably just
+          going to sleep. Keep the call, hold the offer, and wake it with a push.
+        * Ringing, anything else: end it properly (missed call for both).
+        * In progress: the audio/video does not use this socket, so a short
+          signal drop must not kill the call. Wait a moment before ending it.
+        """
+        talking = []
+        for pair, c in [(p, c) for p, c in self.calls.items() if user_id in p]:
+            if c["answered_at"] is not None:
+                talking.append(pair)
+                continue
+            if user_id == c["callee"] and fcm.enabled() and time.time() - c["started"] < RING_TIMEOUT:
+                self.pending_calls[user_id] = {
+                    "caller": c["caller"], "msgs": c["to_callee"], "expires": c["started"] + RING_TIMEOUT}
+                if not c["pushed"]:
+                    c["pushed"] = True
+                    asyncio.create_task(asyncio.to_thread(_push_call, c["caller"], user_id, c["is_video"]))
+                continue
+            await self.end_unanswered(pair)
+        if talking:
+            await asyncio.sleep(CALL_RECONNECT_GRACE)
+            if user_id in self.active_connections:
+                return                      # they came back, the call goes on
+            for pair in talking:
+                if pair in self.calls:
+                    await self.end_answered(pair, user_id)
 
     def _update_last_seen(self, user_id, dt):
         with SessionLocal() as db:
@@ -463,6 +546,98 @@ def _push_call_end(target_id):
     fcm.send_to_user(target_id, {"type": "call_end"}, kind="call", high_priority=True)
 
 
+def _unavailable(caller_id, callee_id, reason: str):
+    return dm_hub.send_to_user(caller_id, {"type": "call:unavailable", "sender_id": callee_id, "reason": reason})
+
+
+async def _ring_timeout(pair, state):
+    """Backup timer: if the caller's app dies, the call still ends and is logged as missed."""
+    try:
+        await asyncio.sleep(RING_TIMEOUT)
+    except asyncio.CancelledError:
+        return
+    if dm_hub.calls.get(pair) is state and state["answered_at"] is None:
+        await dm_hub.end_unanswered(pair)
+
+
+async def _push_if_no_ack(pair, state):
+    """The callee looked online but never said \"ringing\": the connection is probably
+    dead (phone asleep). Wake it with a high-priority push so the call is not lost."""
+    try:
+        await asyncio.sleep(RINGING_ACK_WAIT)
+    except asyncio.CancelledError:
+        return
+    if dm_hub.calls.get(pair) is state and not state["ack"] and state["answered_at"] is None and not state["pushed"]:
+        state["pushed"] = True
+        await asyncio.to_thread(_push_call, state["caller"], state["callee"], state["is_video"])
+
+
+async def _handle_offer(user_id, target_id, pair, msg, relay, now):
+    is_video = bool(msg.get("is_video"))
+
+    mine = dm_hub.call_of(user_id)
+    if mine is not None and mine[0] != pair:
+        await _unavailable(user_id, target_id, "You are already on a call.")
+        return
+    old = dm_hub.calls.get(pair)
+    if old is not None:
+        if old["answered_at"] is not None:
+            return                          # already talking: ignore a duplicate offer
+        dm_hub._forget(pair)                # a retry of a call that was still ringing
+        await dm_hub._log_end(old, "failed")
+
+    if not (hit(f"call:{user_id}", CALL_OFFERS_PER_MIN, 60) and hit(f"call:{user_id}:{target_id}", CALL_OFFERS_PER_PAIR, 60)):
+        await _unavailable(user_id, target_id, "Too many calls. Please wait a minute and try again.")
+        return
+
+    reason = await asyncio.to_thread(_check, user_id, target_id, "call")
+    if reason:
+        await _unavailable(user_id, target_id, reason)
+        return
+
+    ctype = "video" if is_video else "audio"
+    if dm_hub.call_of(target_id) is not None:
+        # They are on another call: do not ring them. They still get a missed-call note.
+        await _unavailable(user_id, target_id, "busy")
+        await asyncio.to_thread(call_log.record, user_id, target_id, is_video, "busy")
+        try:
+            out = await asyncio.to_thread(_save_missed_call, user_id, target_id, ctype)
+            await dm_hub.send_to_users([user_id, target_id], out)
+        except Exception:
+            logger.exception("DB error saving missed call")
+        return
+
+    online = dm_hub.is_online(target_id)
+    if not online and not fcm.enabled():
+        await _unavailable(user_id, target_id, "offline")
+        await asyncio.to_thread(call_log.record, user_id, target_id, is_video, "unavailable")
+        try:
+            out = await asyncio.to_thread(_save_missed_call, user_id, target_id, ctype)
+            await dm_hub.send_to_users([user_id], out)
+        except Exception:
+            logger.exception("DB error saving missed call")
+        return
+
+    log_id = await asyncio.to_thread(call_log.start, user_id, target_id, is_video)
+    state = {
+        "caller": user_id, "callee": target_id, "started": now, "answered_at": None,
+        "is_video": is_video, "log_id": log_id, "ack": False, "pushed": False,
+        "to_callee": [relay], "ring_task": None, "push_task": None,
+    }
+    dm_hub.calls[pair] = state
+    state["ring_task"] = asyncio.create_task(_ring_timeout(pair, state))
+
+    if online:
+        await dm_hub.send_to_user(target_id, relay)
+        if fcm.enabled():
+            state["push_task"] = asyncio.create_task(_push_if_no_ack(pair, state))
+        return
+    # The callee's phone is asleep or the app is closed: wake it with a push.
+    dm_hub.pending_calls[target_id] = {"caller": user_id, "msgs": state["to_callee"], "expires": now + PENDING_CALL_TTL}
+    state["pushed"] = True
+    asyncio.create_task(asyncio.to_thread(_push_call, user_id, target_id, is_video))
+
+
 async def handle_call(user_id, msg):
     mtype = msg["type"]
     target_id = msg.get("target_id")
@@ -470,65 +645,85 @@ async def handle_call(user_id, msg):
         return
     pair = frozenset((user_id, target_id))
     now = time.time()
-    # forget very old calls
-    for p in [p for p, t in dm_hub.calls.items() if now - t > CALL_PAIR_TTL]:
-        dm_hub.calls.pop(p, None)
+    # Safety net: forget calls that somehow outlived everything else.
+    for p in [p for p, c in dm_hub.calls.items() if now - c["started"] > CALL_PAIR_TTL]:
+        c = dm_hub._forget(p)
+        await dm_hub._log_end(c, "failed")
 
     relay = {k: msg[k] for k in CALL_FIELDS if k in msg}
     relay["sender_id"] = user_id
 
     if mtype == "call:offer":
-        reason = await asyncio.to_thread(_check, user_id, target_id, "call")
-        if reason:
-            await dm_hub.send_to_user(user_id, {"type": "call:unavailable", "sender_id": target_id, "reason": reason})
+        await _handle_offer(user_id, target_id, pair, msg, relay, now)
+        return
+
+    # Everything else only flows inside a call that was set up properly.
+    c = dm_hub.calls.get(pair)
+    if c is None:
+        return
+
+    if mtype == "call:ringing":
+        # The callee's app confirms it is really ringing. Tell the caller too.
+        if user_id == c["callee"] and not c["ack"]:
+            c["ack"] = True
+            task = c.get("push_task")
+            if task is not None and not task.done():
+                task.cancel()
+            await dm_hub.send_to_user(c["caller"], relay)
+        return
+
+    if mtype == "call:answer":
+        if user_id != c["callee"] or c["answered_at"] is not None:
             return
-        is_video = bool(msg.get("is_video"))
-        if dm_hub.is_online(target_id):
-            dm_hub.calls[pair] = now
-            await dm_hub.send_to_user(target_id, relay)
-            return
-        # The callee's phone is asleep or the app is closed.
-        if fcm.enabled():
-            dm_hub.calls[pair] = now
-            dm_hub.pending_calls[target_id] = {"caller": user_id, "msgs": [relay], "expires": now + PENDING_CALL_TTL}
-            asyncio.create_task(asyncio.to_thread(_push_call, user_id, target_id, is_video))
-        else:
-            await dm_hub.send_to_user(user_id, {"type": "call:unavailable", "sender_id": target_id, "reason": "offline"})
-            try:
-                out = await asyncio.to_thread(_save_missed_call, user_id, target_id, "video" if is_video else "audio")
-                await dm_hub.send_to_users([user_id], out)
-            except Exception:
-                logger.exception("DB error saving missed call")
+        c["answered_at"] = now
+        for key in ("ring_task", "push_task"):
+            task = c.get(key)
+            if task is not None and not task.done():
+                task.cancel()
+        dm_hub.pending_calls.pop(c["callee"], None)
+        asyncio.create_task(asyncio.to_thread(call_log.answered, c["log_id"]))
+        await dm_hub.send_to_user(target_id, relay)
         return
 
-    # Everything else (answer / ice / end / reject) only flows inside a call that was set up properly.
-    if pair not in dm_hub.calls:
+    if mtype == "call:ice-candidate":
+        if user_id == c["caller"] and c["answered_at"] is None:
+            if len(c["to_callee"]) < MAX_BUFFERED_SIGNALS:
+                c["to_callee"].append(relay)          # kept for a phone that is still waking up
+            if not dm_hub.is_online(target_id):
+                return
+        await dm_hub.send_to_user(target_id, relay)
         return
 
-    pend = dm_hub.pending_calls.get(target_id)
-    if mtype == "call:ice-candidate" and pend and pend["caller"] == user_id and not dm_hub.is_online(target_id):
-        if len(pend["msgs"]) < 60:
-            pend["msgs"].append(relay)
-        return
+    # call:end / call:reject
+    answered = c["answered_at"] is not None
+    call_type = msg.get("call_type") if msg.get("call_type") in ("audio", "video") else ("video" if c["is_video"] else "audio")
+    if mtype == "call:reject":
+        if user_id != c["callee"] or answered:
+            return                                    # only the person being called can decline
+        status = "declined"
+        save_missed = True
+    elif answered:
+        status = "completed"
+        save_missed = False
+    elif user_id == c["caller"]:
+        status = "missed"                             # caller hung up before anyone answered
+        save_missed = True
+    else:
+        status = "failed"
+        save_missed = False
 
-    is_rejected = mtype == "call:reject"
-    is_missed_end = mtype == "call:end" and msg.get("is_missed")
-    if is_rejected or is_missed_end:
-        call_type = msg.get("call_type") if msg.get("call_type") in ("audio", "video") else "audio"
-        caller_id, callee_id = (target_id, user_id) if is_rejected else (user_id, target_id)
+    if save_missed:
         try:
-            out_msg = await asyncio.to_thread(_save_missed_call, caller_id, callee_id, call_type)
-            await dm_hub.send_to_users([caller_id, callee_id], out_msg)
+            out_msg = await asyncio.to_thread(_save_missed_call, c["caller"], c["callee"], call_type)
+            await dm_hub.send_to_users([c["caller"], c["callee"]], out_msg)
         except Exception:
             logger.exception("DB error saving missed call")
 
-    if mtype in ("call:end", "call:reject"):
-        dm_hub.calls.pop(pair, None)
-        if pend and pend["caller"] == user_id:
-            dm_hub.pending_calls.pop(target_id, None)
-        if not dm_hub.is_online(target_id):
-            asyncio.create_task(asyncio.to_thread(_push_call_end, target_id))
+    dm_hub._forget(pair)
+    await dm_hub._log_end(c, status)
     await dm_hub.send_to_user(target_id, relay)
+    if not dm_hub.is_online(target_id):
+        asyncio.create_task(asyncio.to_thread(_push_call_end, target_id))
 
 async def handle_challenge(user_id, msg):
     target_id = msg.get("target_id")
