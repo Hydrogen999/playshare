@@ -131,5 +131,13 @@ def call_model(prompt: str, *, api_key: str, model: str, timeout: float = 15.0) 
 
 
 def suggest(rows, me_id: str, *, api_key: str, model: str) -> list[str]:
+    """Ideas from the paid AI service."""
     prompt = build_prompt(clean_messages(rows, me_id))
     return parse_suggestions(call_model(prompt, api_key=api_key, model=model))
+
+
+def suggest_local(rows, me_id: str) -> list[str]:
+    """Ideas from the free built-in helper (app/data/chat_ideas.json). Nothing leaves the server."""
+    from app.services import chat_ideas
+
+    return chat_ideas.suggest(clean_messages(rows, me_id))

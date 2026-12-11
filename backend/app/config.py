@@ -49,6 +49,7 @@ class Settings(BaseSettings):
 
     # AI reply hints in chat (Premium only). Get a key at console.anthropic.com and
     # put it in the environment. Empty = the feature answers "not available".
+    AI_MODE: str = "auto"                   # auto | local (free built-in helper only) | llm (paid AI only)
     ANTHROPIC_API_KEY: str = ""
     AI_MODEL: str = "claude-haiku-5-5"      # small and fast; change here if you prefer another model
 

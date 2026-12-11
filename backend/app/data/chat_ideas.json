@@ -1,0 +1,1013 @@
+{
+ "version": 1,
+ "intents": [
+  {
+   "name": "crisis",
+   "priority": 0,
+   "patterns": [
+    "\\b(kill myself|killing myself|suicide|suicidal|end my life|end it all|want to die|wanna die|don'?t want to (live|be here)|no reason to live|hurt myself|self[- ]?harm|cut myself)\\b"
+   ],
+   "replies": {
+    "en": [
+     "I'm really sorry you're feeling this way. I'm here with you. Do you want to talk about it?",
+     "Are you safe right now? Please tell me, I care about you.",
+     "You matter to me. Please reach out to someone close to you or a local emergency service if you're in danger.",
+     "I'm listening. What's been going on? You don't have to go through this alone.",
+     "Is there someone near you, a family member or a friend, you can be with right now?"
+    ],
+    "pcm": [
+     "I dey sorry say you dey feel this way. I dey here with you. You wan talk about am?",
+     "You dey safe now? Abeg tell me, I care about you.",
+     "You matter to me. Abeg reach person wey dey near you, or emergency service if you dey danger.",
+     "I dey listen. Wetin dey happen? You no dey alone for this thing."
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "money_request",
+   "priority": 1,
+   "patterns": [
+    "\\b(send me (some )?(money|cash|airtime|data)|borrow|loan me|lend me|transfer me|can you (send|give) me (money|cash|\\d)|gift ?card|bitcoin|crypto|invest(ment)?|forex signal|account number|bank details|bvn|otp|pin code|verification code|send (me )?(your )?(password|pin))\\b"
+   ],
+   "replies": {
+    "en": [
+     "Sorry, I can't send money or share codes or passwords online.",
+     "I don't do money stuff in chat, sorry. Let's talk about something else.",
+     "I never share my codes, PIN or bank details with anyone, sorry.",
+     "That's not something I can help with, but I'm happy to chat about other things.",
+     "I'd rather not talk about money here. How's your day going?"
+    ],
+    "pcm": [
+     "Sorry o, I no dey send money or share code for chat.",
+     "I no dey do money matter for here, abeg. Make we talk another thing.",
+     "I no dey share my PIN or bank details with anybody, sorry.",
+     "Na something I no fit do be that, but we fit gist about other things."
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "boundary",
+   "priority": 2,
+   "patterns": [
+    "\\b(nudes?|naked|send (me )?(a )?(sexy|hot) (pic|photo|picture)|sex|horny)\\b"
+   ],
+   "replies": {
+    "en": [
+     "That's not something I'm comfortable with.",
+     "Let's keep this chat respectful, please.",
+     "I'd rather talk about something else.",
+     "I'm not okay with that. Let's change the subject."
+    ],
+    "pcm": [
+     "I no dey comfortable with that one.",
+     "Abeg make we keep this chat respectful.",
+     "I go prefer make we talk another thing.",
+     "I no gree for that o. Make we change topic."
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "abuse",
+   "priority": 3,
+   "patterns": [
+    "\\b(idiot|stupid|fool|shut up|useless|hate you|stfu|dumb)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Let's keep it respectful, please.",
+     "I'd rather not argue. Can we talk calmly?",
+     "That wasn't nice. I'm going to step away for a bit.",
+     "I'm happy to talk if we can be kind to each other."
+    ],
+    "pcm": [
+     "Abeg make we respect each other.",
+     "I no wan quarrel o. Make we talk calm.",
+     "That one no good. I go comot small.",
+     "I dey ready to talk if we go dey kind."
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "how_are_you",
+   "priority": 10,
+   "patterns": [
+    "\\b(how are you|how r u|how are u|how're you|how you dey|how body|how far|how've you been|how have you been|wassup|wats ?up|what'?s up|whats up|wetin dey|how is it going|how's it going|hows life|how was your day|how is your day)\\b"
+   ],
+   "replies": {
+    "en": [
+     "I'm good, thanks for asking! How about you?",
+     "Doing great today 😄 What about you?",
+     "Can't complain! How's your day going?",
+     "All good on my side. How are you doing?",
+     "I'm doing well, just relaxing. You?",
+     "Pretty good! Hope you're having a nice day too."
+    ],
+    "pcm": [
+     "I dey kampe, na God! You self?",
+     "Body dey inside cloth 😄 how you dey?",
+     "I dey fine o, wetin about you?",
+     "No wahala, I dey. You nko?"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "greeting",
+   "priority": 12,
+   "patterns": [
+    "^\\s*(hi+|hey+|hello+|hola|yo+|sup|howdy|oga|bros?)\\b",
+    "\\b(good (morning|afternoon|evening)|morning)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Hey! 😊 Good to hear from you.",
+     "Hello! How's everything?",
+     "Hey you! What's new?",
+     "Hi! Hope your day is going well.",
+     "Heyyy! What have you been up to?",
+     "Yo! Long time, how have you been?"
+    ],
+    "pcm": [
+     "Heyyy! How far?",
+     "Oya wetin dey sup?",
+     "I dey o! You self?",
+     "Hey hey! Wetin dey happen?"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "goodbye",
+   "priority": 8,
+   "patterns": [
+    "\\b(good ?night|gn|sleep well|bye|goodbye|see you|catch you later|ttyl|talk later|going to (sleep|bed)|i'?m off|let me sleep|sleep now)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Good night! Sleep well 🌙",
+     "Talk to you later! Take care 👋",
+     "Sweet dreams! Catch you tomorrow.",
+     "Okay, see you soon! 😊",
+     "Bye for now! It was nice chatting."
+    ],
+    "pcm": [
+     "Good night o! Sleep well 🌙",
+     "We go gist later, take care 👋",
+     "Sweet dreams! See you tomorrow.",
+     "Oya bye bye, na so we go see 😊"
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "thanks",
+   "priority": 14,
+   "patterns": [
+    "\\b(thanks|thank you|thank u|thx|tnx|appreciate)\\b"
+   ],
+   "replies": {
+    "en": [
+     "You're welcome! 😊",
+     "Anytime!",
+     "No problem at all.",
+     "Happy to help!",
+     "Of course, that's what friends are for."
+    ],
+    "pcm": [
+     "No wahala at all 🙌",
+     "Na nothing o!",
+     "You're welcome my person 😊",
+     "No problem, anytime!"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "apology",
+   "priority": 15,
+   "patterns": [
+    "\\b(sorry|my bad|apologi[sz]e|forgive me|pardon me|my apologies)\\b"
+   ],
+   "replies": {
+    "en": [
+     "It's okay, no worries!",
+     "No stress, we're good 🙏",
+     "Thanks for saying that. All forgotten.",
+     "Don't worry about it.",
+     "It's all good, really."
+    ],
+    "pcm": [
+     "No worry, e no serious",
+     "Abeg no stress, we good 🙏",
+     "E don pass, no wahala",
+     "Na small thing, forget am"
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "laugh",
+   "priority": 30,
+   "patterns": [
+    "(\\b(lol|lmao|lmfao|rofl)\\b|\\bha(ha)+\\b|\\bhe(he)+\\b|😂|🤣|you'?re funny|too funny)"
+   ],
+   "replies": {
+    "en": [
+     "Haha right? 😂",
+     "I can't stop laughing 🤣",
+     "Okay that was funny!",
+     "Lol you got me there 😄",
+     "Haha I needed that today."
+    ],
+    "pcm": [
+     "Hahaha you no easy 😂",
+     "Abeg stop o, I go laugh die 🤣",
+     "Hehe na so o 😄",
+     "See as you be 😂"
+    ]
+   },
+   "question": true,
+   "bank": "fun"
+  },
+  {
+   "name": "compliment",
+   "priority": 20,
+   "patterns": [
+    "\\b(you look|you'?re (so )?(cool|nice|sweet|kind|amazing|beautiful|handsome|smart|funny|awesome|great|cute|pretty)|love your|nice (pic|picture|post|outfit|dp|one)|looking good|looks? (great|good|nice|awesome)|looked (great|good|nice|awesome)|well done|proud of you|nice one|great job)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Aww thank you, that means a lot! 😊",
+     "Thanks! You just made my day.",
+     "That's so kind of you, thank you!",
+     "Haha thank you! You're too sweet.",
+     "Appreciate it! You're awesome too."
+    ],
+    "pcm": [
+     "Ah thank you o, you too much 😊",
+     "Wow thank you! You dey make me blush",
+     "Na you sabi 😄 thanks!",
+     "Thank you, I appreciate am!"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "good_news",
+   "priority": 22,
+   "patterns": [
+    "\\b(i got|i passed|i won|i'?m (so )?(happy|excited)|got the job|got promoted|promotion|got admitted|admission|good news|great news|guess what|i did it|i finally|congrat(s|ulations)?|we won)\\b"
+   ],
+   "replies": {
+    "en": [
+     "That's amazing, congratulations! 🎉",
+     "Wow, so happy for you! Tell me everything.",
+     "Yesss, you deserve it! 🥳",
+     "Big congrats! How are you celebrating?",
+     "That's the best news! I'm proud of you."
+    ],
+    "pcm": [
+     "Ahhh congrats!! Na wetin we dey talk 🎉",
+     "Wow! Make we celebrate abeg 🥳",
+     "Haba! Na so! I happy for you",
+     "Chai, big congrats!"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "birthday",
+   "priority": 21,
+   "patterns": [
+    "\\b(happy birthday|hbd|bday)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Thank you so much! 🎉",
+     "Happy birthday! 🥳 Hope it's an amazing one.",
+     "Aww thanks, you remembered! 😊",
+     "Happy birthday! What's the plan for today?"
+    ],
+    "pcm": [
+     "Thank you o! 🎉",
+     "Happy birthday! 🥳 Make you enjoy am well well.",
+     "Aww thanks, you remember!",
+     "Happy birthday! Wetin be the plan?"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "sad",
+   "priority": 18,
+   "patterns": [
+    "\\b(i'?m (so )?(sad|tired|stressed|depressed|down|hurt|lonely|worried|anxious|not okay|not ok|sick|upset|angry|crying)|feeling (low|down|sad|bad|lonely)|bad day|rough day|hard day|stressed out|so stressed|life is hard|i miss (him|her|you|home)|not feeling (well|good|okay)|wahala dey|body no (dey )?(well|fine))\\b"
+   ],
+   "replies": {
+    "en": [
+     "I'm sorry you're going through that ❤️ Want to talk about it?",
+     "That sounds hard. I'm here if you need to vent.",
+     "Hey, it's going to be okay. What happened?",
+     "Sending you a big hug 🤗 What's on your mind?",
+     "I'm here for you. Take your time."
+    ],
+    "pcm": [
+     "Sorry o, I dey with you ❤️",
+     "Hmm, wetin happen? Talk to me",
+     "No worry, e go better. I dey here",
+     "Ah sorry my person, you wan talk about am?"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "plans",
+   "priority": 24,
+   "patterns": [
+    "\\b(are you free|you free|free (today|tonight|tomorrow|this (evening|weekend))|wanna (hang|link|meet|come)|want to (hang|link|meet|come|go)|let'?s (meet|link|hang|go)|come over|should we meet|what are you doing (tonight|later|today|this weekend)|plans for (tonight|today|the weekend|weekend)|you around|dey around|outing|hangout|link up|where (are you|you dey))\\b"
+   ],
+   "replies": {
+    "en": [
+     "I might be free! What did you have in mind?",
+     "Sounds fun. What time are you thinking?",
+     "Maybe! Let me check my schedule first.",
+     "I'd love to. Where should we go?",
+     "Depends, what's the plan? 😄"
+    ],
+    "pcm": [
+     "I fit be free, wetin you get for mind?",
+     "Maybe o, wetin be the time?",
+     "Sure, where we dey go?",
+     "Make I check my schedule first, but e fit work"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "time_reply",
+   "priority": 40,
+   "patterns": [
+    "\\b(after \\d|at \\d|around \\d|by \\d|\\d ?(am|pm)|later|tomorrow|tonight|this evening|next week|maybe (later|tomorrow))\\b"
+   ],
+   "replies": {
+    "en": [
+     "Perfect, that works for me 👍",
+     "Sounds good! Text me when you're free.",
+     "Okay, let me know when you're ready.",
+     "Cool, I'll be around. Just ping me.",
+     "Alright, see you then!"
+    ],
+    "pcm": [
+     "Okay no wahala, just ping me",
+     "E good, I go dey wait",
+     "Oya sharp, I dey around",
+     "Cool, we go link then"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "call_request",
+   "priority": 26,
+   "patterns": [
+    "\\b(call me|can i call|let'?s (talk|call)|pick up|answer your phone|hop on a call|video call|ring me|beep me|flash me)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Give me a few minutes and I'll call you.",
+     "I can't talk right now. Can we chat here for a bit?",
+     "Sure, call me! I'm free.",
+     "Let me finish something and I'll ring you."
+    ],
+    "pcm": [
+     "Give me small time, I go call you",
+     "I no fit talk now, later maybe?",
+     "Oya call me, I dey free",
+     "Make we chat small first"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "send_pic",
+   "priority": 27,
+   "patterns": [
+    "\\b(send (me )?(a )?(pic|picture|photo|selfie|snap|video)|show me (a )?(pic|picture|photo))\\b"
+   ],
+   "replies": {
+    "en": [
+     "I'll find a good one and send it 😄",
+     "Haha maybe later! Why, what are you up to?",
+     "Sure, give me a sec.",
+     "Not right now, but soon!"
+    ],
+    "pcm": [
+     "Make I look one correct one send 😄",
+     "Haha later maybe! Wetin you wan do with am?",
+     "Sure, give me small time.",
+     "No be now, but soon!"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "post_seen",
+   "priority": 28,
+   "patterns": [
+    "\\b(did you see|have you seen|check out|checkout|look at|watch|see)\\b.*\\b(post|reel|video|story|status|pic|picture|photo|dp)\\b",
+    "\\bmy (new )?(post|reel|video|story|status)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Yes, I saw it! It looked awesome 😍",
+     "Not yet, let me check it right now!",
+     "I did! You did a great job.",
+     "Oh no, I missed it. Send me the link?",
+     "Saw it! How long did it take you?"
+    ],
+    "pcm": [
+     "Yes I see am! E sweet die 🔥",
+     "I don see am o, e clean!",
+     "Not yet, make I check am now",
+     "Ah I never see am, send link?"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "file_sent",
+   "priority": 29,
+   "patterns": [
+    "\\b(i sent (the )?(file|doc|document|pdf|link|photo|picture)|sent (it|the file)|check your (email|inbox|dm|messages))\\b"
+   ],
+   "replies": {
+    "en": [
+     "Got it, thanks! I'll check it out.",
+     "Received! I'll go through it and get back to you.",
+     "Thanks for sending. I'll look at it soon.",
+     "Okay, checking now."
+    ],
+    "pcm": [
+     "I don get am, thanks! I go check am",
+     "I don receive am, I go look am and reply you",
+     "Thanks for sending am, I go see am soon",
+     "Okay, I dey check am now"
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "food",
+   "priority": 60,
+   "patterns": [
+    "\\b(hungry|food|eat(ing)?|lunch|dinner|breakfast|jollof|pizza|rice|suya|restaurant|cook(ing)?|snack|chop|starving)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Now I'm hungry too 😄 What are you having?",
+     "Food is life! What's your favourite meal?",
+     "Yum. Are you cooking or ordering?",
+     "I could eat right now. Any recommendations?"
+    ],
+    "pcm": [
+     "Ah now hunger don catch me too 😄 Wetin you dey chop?",
+     "Food na life! Wetin be your favourite food?",
+     "Sweet! You dey cook or you order?",
+     "I fit chop sef. You get recommendation?"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "music",
+   "priority": 61,
+   "patterns": [
+    "\\b(song|music|playlist|album|listening to|artist|burna|wizkid|davido|rema|tems|asake|concert|beat)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Nice taste! What's on your playlist lately?",
+     "I love that. Who's your favourite artist?",
+     "Ooh, send me the song!",
+     "Music makes everything better 🎶"
+    ],
+    "pcm": [
+     "Nice taste o! Wetin dey your playlist now?",
+     "I like am! Who be your favourite artist?",
+     "Ooh, send me the song!",
+     "Music dey make everything sweet 🎶"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "sports",
+   "priority": 62,
+   "patterns": [
+    "\\b(football|match|arsenal|chelsea|liverpool|man (u|united|city)|barca|real madrid|super eagles|goal|premier league|epl|basketball|nba|gym|workout|training)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Did you watch it? What did you think?",
+     "That was a good one! Who's your team?",
+     "I'm not sure who'll win, what's your prediction?",
+     "Sports talk is the best 😄"
+    ],
+    "pcm": [
+     "You watch am? Wetin you think?",
+     "E good o! Which team you dey support?",
+     "I no sure who go win, wetin be your prediction?",
+     "Football gist na better gist 😄"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "work_school",
+   "priority": 63,
+   "patterns": [
+    "\\b(work|job|boss|office|exam|exams|school|class|lecture|assignment|project|deadline|interview|campus|semester|resume|cv)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Sounds like a lot. How's it going?",
+     "You've got this! When is it due?",
+     "Hang in there, it will be worth it.",
+     "That sounds busy. Are you getting any rest?"
+    ],
+    "pcm": [
+     "E be like say e plenty. How e dey go?",
+     "You fit do am! When e dey due?",
+     "Hold on, e go worth am.",
+     "E don dey much o. You dey rest small?"
+    ]
+   },
+   "question": true
+  },
+  {
+   "name": "love",
+   "priority": 25,
+   "patterns": [
+    "\\b(i love you|love you|miss you|i like you|crush|babe|baby|my love|sweetheart|cutie)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Aww, that's sweet 😊",
+     "Haha you're making me smile.",
+     "That's kind of you to say.",
+     "Thank you! Let's get to know each other more."
+    ],
+    "pcm": [
+     "Aww, e sweet me 😊",
+     "Haha you dey make me smile.",
+     "Na kind word be that.",
+     "Thank you! Make we know each other more."
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "question_yesno",
+   "priority": 70,
+   "patterns": [
+    "^\\s*(do|does|did|are|is|am|can|could|will|would|have|has|should|was|were|wanna|you|u)\\b[^?]*\\?\\s*$"
+   ],
+   "replies": {
+    "en": [
+     "Yeah, I think so! What about you?",
+     "Honestly, not sure yet. What do you think?",
+     "Hmm, maybe 🤔 Why do you ask?",
+     "Yes! And you?",
+     "Not really, but I'm open to it 😄"
+    ],
+    "pcm": [
+     "Yes o, I think so! You nko?",
+     "I no too sure yet. Wetin you think?",
+     "Hmm, maybe 🤔 Why you ask?",
+     "Yes! You self?"
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "question_wh",
+   "priority": 71,
+   "patterns": [
+    "\\b(what|why|when|where|who|which|how)\\b[^?]*\\?",
+    "\\?\\s*$"
+   ],
+   "replies": {
+    "en": [
+     "Good question, let me think about it 🤔",
+     "Honestly, I'm not sure. What about you?",
+     "Hmm, that's a tough one. What's your answer?",
+     "Let me get back to you on that!",
+     "Depends, why do you ask?"
+    ],
+    "pcm": [
+     "Correct question o, make I think am 🤔",
+     "I no too sure sha. You nko?",
+     "Hmm, e hard small. Wetin be your own answer?",
+     "Make I reply you later on that one!"
+    ]
+   },
+   "question": false
+  },
+  {
+   "name": "surprise",
+   "priority": 80,
+   "patterns": [
+    "^\\s*(wow+|really\\??|omg|no way|seriously\\??|ehn+|ah+|chai+|haba)\\b"
+   ],
+   "replies": {
+    "en": [
+     "Right?! I couldn't believe it either.",
+     "I know, it surprised me too!",
+     "Yep, it's true 😄",
+     "Crazy, isn't it?"
+    ],
+    "pcm": [
+     "Na so o! I no believe am too.",
+     "I know! E shock me too!",
+     "E be true 😄",
+     "E crazy abi?"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "ack_flat",
+   "priority": 82,
+   "patterns": [
+    "^\\s*(hmm+|hm+|k|ok|idk|maybe|i guess|whatever)\\s*[.!]*\\s*$"
+   ],
+   "replies": {
+    "en": [
+     "Everything okay? You seem quiet.",
+     "Want to talk about something else?",
+     "Haha okay! What's on your mind?",
+     "Alright, tell me more when you're ready."
+    ],
+    "pcm": [
+     "Everything dey okay? You quiet small.",
+     "You wan talk another thing?",
+     "Haha okay! Wetin dey your mind?",
+     "Alright, tell me more when you ready."
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  },
+  {
+   "name": "ack_positive",
+   "priority": 83,
+   "patterns": [
+    "^\\s*(yes|yeah|yep|yup|sure|cool|nice|okay|alright|true|fr|facts|exactly|sharp|oya)\\s*[.!]*\\s*$"
+   ],
+   "replies": {
+    "en": [
+     "Nice! So what's next?",
+     "Great, glad we agree 😄",
+     "Cool cool. Anything else new?",
+     "Awesome!"
+    ],
+    "pcm": [
+     "Nice! So wetin next?",
+     "Sharp, I glad we agree 😄",
+     "Cool cool. Anything new?",
+     "Awesome o!"
+    ]
+   },
+   "question": true,
+   "bank": "general"
+  }
+ ],
+ "fallback_replies": {
+  "en": [
+   "Oh really? Tell me more 👀",
+   "That's interesting! What made you think of that?",
+   "Haha I see 😄 Go on.",
+   "Wow, I didn't know that.",
+   "Interesting! How did that happen?",
+   "I get you. What happened next?",
+   "That makes sense. What do you think about it?",
+   "Ha, that's a good one."
+  ],
+  "pcm": [
+   "Ehn? Tell me more 👀",
+   "E dey interesting! Wetin make you think am?",
+   "Haha I see 😄 Continue.",
+   "Wow, I no know that one.",
+   "Interesting! How e take happen?",
+   "I hear you. Wetin happen after?"
+  ]
+ },
+ "openers": {
+  "en": [
+   "Hey! How's your day going?",
+   "Hi! What have you been up to lately?",
+   "Hello! Anything fun planned for today?",
+   "Hey you! Long time. How have you been?",
+   "Hi 😊 I was just thinking of you. What's new?",
+   "Hey! What's the best thing that happened to you this week?",
+   "Hello! Hope you're having a good day."
+  ],
+  "pcm": [
+   "Heyyy! How far? Wetin dey sup?",
+   "Hi o! Wetin you dey do lately?",
+   "Hello! You get anything for today?",
+   "How body? Long time, I dey look for you 😄"
+  ]
+ },
+ "continue_lines": {
+  "en": [
+   "By the way, I've been meaning to ask you something 😄",
+   "Random thought, but I'm curious what you think.",
+   "Okay, change of topic: tell me something I don't know about you.",
+   "Anyway, what else is new with you?"
+  ],
+  "pcm": [
+   "By the way, I wan ask you something 😄",
+   "Random thing, but I curious wetin you think.",
+   "Okay, change topic: tell me something I no know about you.",
+   "Anyway, wetin else dey happen?"
+  ]
+ },
+ "topics": {
+  "food": {
+   "keywords": [
+    "food",
+    "eat",
+    "hungry",
+    "lunch",
+    "dinner",
+    "breakfast",
+    "jollof",
+    "pizza",
+    "rice",
+    "suya",
+    "cook",
+    "chop",
+    "restaurant",
+    "snack"
+   ],
+   "questions": {
+    "en": [
+     "What's the best meal you've ever had?",
+     "Do you cook, or do you order in?",
+     "What's your go-to comfort food?",
+     "Sweet or savoury, which do you pick?",
+     "If you could eat one dish forever, what would it be?"
+    ],
+    "pcm": [
+     "Wetin be the best food wey you don chop?",
+     "You dey cook or you dey order?",
+     "Wetin be your comfort food?",
+     "Which one you pick, sweet or salt?"
+    ]
+   }
+  },
+  "music": {
+   "keywords": [
+    "song",
+    "music",
+    "playlist",
+    "album",
+    "artist",
+    "concert",
+    "beat",
+    "listening",
+    "burna",
+    "wizkid",
+    "davido",
+    "rema",
+    "tems",
+    "asake"
+   ],
+   "questions": {
+    "en": [
+     "What song have you had on repeat lately?",
+     "Who's your favourite artist right now?",
+     "Have you ever been to a concert?",
+     "What song takes you back to a special time?",
+     "What's one song everybody should hear?"
+    ],
+    "pcm": [
+     "Which song you dey repeat lately?",
+     "Who be your favourite artist now?",
+     "You don ever go concert?",
+     "Which song dey carry you go back?"
+    ]
+   }
+  },
+  "sports": {
+   "keywords": [
+    "football",
+    "match",
+    "arsenal",
+    "chelsea",
+    "liverpool",
+    "united",
+    "city",
+    "barca",
+    "madrid",
+    "goal",
+    "epl",
+    "basketball",
+    "nba",
+    "gym",
+    "workout",
+    "team"
+   ],
+   "questions": {
+    "en": [
+     "Which team do you support?",
+     "Who's the best player you've ever watched?",
+     "Do you play any sport yourself?",
+     "What was the best match you've ever seen?",
+     "Do you work out, or is it more of a sit-and-watch thing? 😄"
+    ],
+    "pcm": [
+     "Which team you dey support?",
+     "Who be the best player wey you don watch?",
+     "You dey play any sport?",
+     "Which match be the best wey you don see?"
+    ]
+   }
+  },
+  "work_school": {
+   "keywords": [
+    "work",
+    "job",
+    "boss",
+    "office",
+    "exam",
+    "school",
+    "class",
+    "lecture",
+    "assignment",
+    "project",
+    "deadline",
+    "interview",
+    "campus",
+    "semester"
+   ],
+   "questions": {
+    "en": [
+     "What do you enjoy most about what you do?",
+     "What's your dream job?",
+     "What's the hardest part of your week?",
+     "If you could study anything, what would it be?",
+     "Who's been the biggest help in your career or studies?"
+    ],
+    "pcm": [
+     "Wetin you like pass for wetin you dey do?",
+     "Wetin be your dream job?",
+     "Which part of your week hard pass?",
+     "If you fit study anything, wetin you go pick?"
+    ]
+   }
+  },
+  "travel": {
+   "keywords": [
+    "travel",
+    "trip",
+    "flight",
+    "visa",
+    "vacation",
+    "holiday",
+    "abroad",
+    "beach",
+    "lagos",
+    "abuja",
+    "london",
+    "dubai"
+   ],
+   "questions": {
+    "en": [
+     "Where's the best place you've ever travelled to?",
+     "If you could go anywhere tomorrow, where would it be?",
+     "Are you more of a beach or a city person?",
+     "What's on your travel bucket list?"
+    ],
+    "pcm": [
+     "Which place be the best wey you don travel go?",
+     "If you fit go anywhere tomorrow, where you go pick?",
+     "You be beach person or city person?"
+    ]
+   }
+  },
+  "movies": {
+   "keywords": [
+    "movie",
+    "film",
+    "series",
+    "netflix",
+    "nollywood",
+    "anime",
+    "watch",
+    "episode",
+    "show",
+    "cinema"
+   ],
+   "questions": {
+    "en": [
+     "What's the last movie you really loved?",
+     "Are you into series or movies?",
+     "What show could you watch again and again?",
+     "Who would play you in a movie about your life? 😄"
+    ],
+    "pcm": [
+     "Which be the last movie wey you really like?",
+     "You like series or movie?",
+     "Which show you fit watch again and again?"
+    ]
+   }
+  }
+ },
+ "question_banks": {
+  "general": {
+   "en": [
+    "What are you up to this weekend?",
+    "What's something that made you smile today?",
+    "What's your favourite way to relax?",
+    "Are you a morning person or a night owl?",
+    "What's the best advice you've ever received?",
+    "What's a small thing that makes your day better?",
+    "What's your favourite season and why?",
+    "What have you been into lately?",
+    "Tea, coffee, or something else?",
+    "What's one thing you're looking forward to?",
+    "Do you prefer calls or texts?",
+    "What's your hidden talent?"
+   ],
+   "pcm": [
+    "Wetin you dey do this weekend?",
+    "Wetin make you smile today?",
+    "How you dey take relax?",
+    "You be morning person or night person?",
+    "Wetin be the best advice wey person don give you?",
+    "Wetin you dey look forward to?"
+   ]
+  },
+  "fun": {
+   "en": [
+    "Would you rather have the power to fly or be invisible?",
+    "What's the funniest thing that happened to you recently?",
+    "If you won a million dollars today, what's the first thing you'd do?",
+    "What's your most useless talent? 😄",
+    "Cats or dogs?",
+    "What's the worst food you've ever tried?",
+    "If you could have dinner with anyone, who would it be?",
+    "What's a movie quote you use all the time?",
+    "What was your first phone?",
+    "What's the funniest nickname you've had?"
+   ],
+   "pcm": [
+    "You go prefer fly or be invisible?",
+    "Wetin be the funniest thing wey happen to you recently?",
+    "If you win million dollars today, wetin you go do first?",
+    "Cats or dogs?",
+    "Who you go wan chop dinner with if you fit pick anybody?"
+   ]
+  },
+  "deep": {
+   "en": [
+    "What's something you're really proud of?",
+    "What was your childhood like?",
+    "What's a lesson that took you a long time to learn?",
+    "What do you value most in a friend?",
+    "What does a perfect day look like for you?",
+    "How do you usually handle stress?",
+    "What's a goal you're working on right now?",
+    "What's something you want to do before the year ends?",
+    "How do you handle disagreements with people you care about?",
+    "What's one thing you'd tell your younger self?"
+   ],
+   "pcm": [
+    "Wetin you really proud of?",
+    "How your childhood be?",
+    "Wetin you learn wey take you long time?",
+    "Wetin you value pass for friend?",
+    "How perfect day for you go be?",
+    "How you dey take handle stress?"
+   ]
+  }
+ },
+ "pidgin_markers": [
+  "\\b(wetin|abeg|dey|wahala|oga|una|sha|jare|na|sef|o|wey|sabi|chop|gist|nko|comot|kampe|oya|abi)\\b"
+ ]
+}

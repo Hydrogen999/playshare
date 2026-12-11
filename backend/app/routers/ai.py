@@ -26,8 +26,6 @@ def chat_suggestions(data: SuggestIn, me: User = Depends(get_current_user), db: 
     Premium only (checked here on the server, not just in the app)."""
     if not is_premium(db, me.id):
         raise HTTPException(403, "AI reply hints are a Premium feature.")
-    if not settings.ANTHROPIC_API_KEY:
-        raise HTTPException(503, "AI reply hints are not available right now.")
     if data.peer_id == me.id:
         raise HTTPException(400, "Pick a chat with another person.")
     if not db.get(User, data.peer_id):
@@ -52,11 +50,22 @@ def chat_suggestions(data: SuggestIn, me: User = Depends(get_current_user), db: 
         .all()
     )
     rows.reverse()
-    try:
-        suggestions = ai_suggest.suggest(
-            rows, me.id, api_key=settings.ANTHROPIC_API_KEY, model=settings.AI_MODEL)
-    except ai_suggest.AiUnavailable:
-        raise HTTPException(503, "AI is busy right now. Try again in a moment.")
+    # AI_MODE: "local" = free built-in helper only, "llm" = paid AI only,
+    # "auto" (default) = paid AI when a key is set, otherwise the free helper.
+    mode = (settings.AI_MODE or "auto").lower()
+    use_llm = bool(settings.ANTHROPIC_API_KEY) and mode in ("auto", "llm")
+    suggestions: list[str] = []
+    engine = "local"
+    if use_llm:
+        try:
+            suggestions = ai_suggest.suggest(
+                rows, me.id, api_key=settings.ANTHROPIC_API_KEY, model=settings.AI_MODEL)
+            engine = "ai"
+        except ai_suggest.AiUnavailable:
+            suggestions = []          # the paid service is down: fall back to the free helper
+    if not suggestions:
+        suggestions = ai_suggest.suggest_local(rows, me.id)
+        engine = "local"
     if not suggestions:
         raise HTTPException(502, "Could not come up with ideas this time. Try again.")
-    return {"suggestions": suggestions}
+    return {"suggestions": suggestions, "engine": engine}
