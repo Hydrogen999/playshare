@@ -136,8 +136,23 @@ def suggest(rows, me_id: str, *, api_key: str, model: str) -> list[str]:
     return parse_suggestions(call_model(prompt, api_key=api_key, model=model))
 
 
-def suggest_local(rows, me_id: str) -> list[str]:
-    """Ideas from the free built-in helper (app/data/chat_ideas.json). Nothing leaves the server."""
-    from app.services import chat_ideas
+SAFE_DEFAULTS = [
+    "Hey! How's your day going?",
+    "What have you been up to lately?",
+    "Tell me something that made you smile today.",
+]
 
-    return chat_ideas.suggest(clean_messages(rows, me_id))
+
+def suggest_local(rows, me_id: str) -> list[str]:
+    """Ideas from the free built-in helper (app/data/chat_ideas.json). Nothing leaves the server.
+    If anything goes wrong (for example the word list file was not uploaded), the user still
+    gets a few safe ideas instead of an error."""
+    try:
+        from app.services import chat_ideas
+
+        out = chat_ideas.suggest(clean_messages(rows, me_id))
+        if out:
+            return out
+    except Exception:
+        logger.exception("chat_ideas failed; using safe defaults")
+    return list(SAFE_DEFAULTS)

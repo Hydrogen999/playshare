@@ -127,3 +127,24 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
     if start < 0 or start > end:
         return None
     return start, end
+
+
+STREAM_CHUNK = 1024 * 1024        # never read more than 1 MB of a file from the database at once
+SMALL_FILE = 2 * 1024 * 1024      # files up to 2 MB are sent in one piece
+
+
+def plan_media_response(size: int, range_header: str | None) -> tuple:
+    """Decide how to send a stored file without loading all of it into memory.
+
+    Returns one of:
+      ("partial", start, end)  a piece of the file (HTTP 206), at most STREAM_CHUNK bytes
+      ("whole",)               a small file, sent in one go
+      ("stream",)              a big file requested without a Range: sent piece by piece
+    """
+    rng = parse_range(range_header, size)
+    if rng is not None:
+        a, b = rng
+        return ("partial", a, min(b, a + STREAM_CHUNK - 1))
+    if size <= SMALL_FILE:
+        return ("whole",)
+    return ("stream",)

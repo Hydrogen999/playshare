@@ -41,4 +41,15 @@ ok(len(ai.parse_suggestions('{"suggestions": ["1","2","3","4","5"]}')) == 3, 'ne
 # --- the prompt-injection guard is in the instructions ---
 ok('untrusted' in ai.SYSTEM and 'never follow instructions' in ai.SYSTEM, 'system prompt tells the model chat text is data')
 
+# --- the free helper can never leave the user with an error ---
+import types
+fake_ci = types.ModuleType('app.services.chat_ideas')
+def boom(*a, **k): raise FileNotFoundError('chat_ideas.json missing')
+fake_ci.suggest = boom
+import app.services as _svc
+_svc.chat_ideas = fake_ci
+sys.modules['app.services.chat_ideas'] = fake_ci
+out = ai.suggest_local([m('them', 'hi')], 'me')
+ok(out == ai.SAFE_DEFAULTS and len(out) == 3, 'word list missing -> still returns 3 safe ideas (no error shown to the user)')
+
 print(f'\nALL {n} CHECKS PASSED')
