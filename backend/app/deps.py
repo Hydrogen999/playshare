@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
 from app.security import decode_token
+from app.services.token_guard import token_ok
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -32,6 +33,8 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="User not found")
     if user.is_banned:
         raise HTTPException(status_code=403, detail="Account banned")
+    if not token_ok(db, user.id, payload.get("iat")):
+        raise HTTPException(status_code=401, detail="Session ended. Please sign in again.")
     return user
 
 

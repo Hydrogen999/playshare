@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Zuno Admin</title>
+<style>
+:root{
+  --bg:#050816; --bg2:#0a1030; --card:rgba(255,255,255,.055); --card2:rgba(255,255,255,.09);
+  --line:rgba(255,255,255,.10); --text:#eaf0ff; --muted:#8e9bc4;
+  --cyan:#22d3ee; --blue:#3b82f6; --violet:#8b5cf6; --gold:#fbbf24; --green:#34d399; --red:#fb7185; --amber:#f59e0b;
+  --grad:linear-gradient(135deg,#22d3ee,#3b82f6 55%,#8b5cf6);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);
+  background:radial-gradient(900px 500px at 85% -10%,rgba(59,130,246,.28),transparent 60%),
+             radial-gradient(700px 500px at -10% 10%,rgba(34,211,238,.16),transparent 60%),var(--bg);
+  background-attachment:fixed}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--text)}
+.hidden{display:none!important}
+
+/* ---------- login ---------- */
+#login{min-height:100%;display:grid;place-items:center;padding:24px}
+.login-card{width:100%;max-width:400px;padding:34px;border-radius:26px;background:var(--card);border:1px solid var(--line);
+  backdrop-filter:blur(22px);box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:22px;letter-spacing:-.4px}
+.logo{width:40px;height:40px;border-radius:13px;background:var(--grad);display:grid;place-items:center;font-weight:900;color:#fff;box-shadow:0 8px 24px rgba(59,130,246,.45)}
+.login-card h2{margin:22px 0 4px;font-size:20px} .login-card p{margin:0 0 18px;color:var(--muted)}
+label{display:block;margin:14px 0 6px;color:var(--muted);font-size:12.5px;font-weight:600}
+input[type=text],input[type=email],input[type=password],textarea,select{width:100%;padding:12px 14px;border-radius:13px;border:1px solid var(--line);background:rgba(0,0,0,.28);outline:none}
+input:focus,textarea:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.18)}
+.btn{border:0;border-radius:13px;padding:11px 18px;font-weight:700;background:var(--grad);color:#fff;box-shadow:0 8px 22px rgba(59,130,246,.35);transition:.15s}
+.btn:hover{filter:brightness(1.1);transform:translateY(-1px)} .btn:disabled{opacity:.5;cursor:default;transform:none}
+.btn.ghost{background:var(--card2);box-shadow:none;border:1px solid var(--line)}
+.btn.good{background:linear-gradient(135deg,#10b981,#34d399)} .btn.bad{background:linear-gradient(135deg,#e11d48,#fb7185)}
+.btn.warn{background:linear-gradient(135deg,#d97706,#fbbf24);color:#1a1200}
+.btn.sm{padding:7px 12px;font-size:12.5px;border-radius:10px}
+.err{color:var(--red);min-height:20px;margin-top:12px;font-size:13px}
+
+/* ---------- shell ---------- */
+#app{display:grid;grid-template-columns:248px 1fr;min-height:100%}
+aside{position:sticky;top:0;height:100vh;padding:22px 16px;border-right:1px solid var(--line);background:rgba(5,8,22,.55);backdrop-filter:blur(18px);display:flex;flex-direction:column;gap:6px}
+nav{display:flex;flex-direction:column;gap:4px;margin-top:22px}
+nav button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 13px;border:0;border-radius:13px;background:transparent;color:var(--muted);font-weight:600}
+nav button:hover{background:var(--card);color:var(--text)}
+nav button.on{background:linear-gradient(135deg,rgba(34,211,238,.18),rgba(139,92,246,.18));color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+nav .ico{width:20px;text-align:center;font-size:16px}
+nav .pill{margin-left:auto;background:var(--red);color:#fff;border-radius:99px;padding:1px 8px;font-size:11px;font-weight:800}
+.side-foot{margin-top:auto;color:var(--muted);font-size:12px}
+main{padding:26px 30px 60px;min-width:0}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.top h1{margin:0;font-size:26px;letter-spacing:-.5px}
+.top .sp{flex:1}
+.who{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:99px;background:var(--card);border:1px solid var(--line)}
+.crown{color:var(--gold);font-weight:800;font-size:12px;letter-spacing:.5px}
+.burger{display:none}
+
+/* ---------- cards ---------- */
+.grid{display:grid;gap:16px}
+.kpis{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 20px;backdrop-filter:blur(14px);position:relative;overflow:hidden}
+.kpi .lab{color:var(--muted);font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.kpi .val{font-size:34px;font-weight:800;letter-spacing:-1px;margin-top:6px}
+.kpi .sub{color:var(--muted);font-size:12px;margin-top:2px}
+.kpi::after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:var(--glow,rgba(59,130,246,.18));filter:blur(14px)}
+.kpi.gold{--glow:rgba(251,191,36,.22)} .kpi.green{--glow:rgba(52,211,153,.2)} .kpi.red{--glow:rgba(251,113,133,.22)} .kpi.violet{--glow:rgba(139,92,246,.24)}
+.clickable{cursor:pointer;transition:.15s} .clickable:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.22)}
+.two{grid-template-columns:1.6fr 1fr} .three{grid-template-columns:repeat(3,1fr)}
+h3{margin:0 0 14px;font-size:15px}
+.muted{color:var(--muted)}
+.bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:99px;background:var(--grad)}
+.crow{display:flex;align-items:center;gap:10px;margin:10px 0}
+.crow .nm{width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .bar{flex:1}.crow .n{width:34px;text-align:right;color:var(--muted)}
+
+/* ---------- tables ---------- */
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.search{flex:1;min-width:220px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:7px 13px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-weight:600;font-size:12.5px}
+.chip.on{color:#fff;border-color:var(--cyan);background:rgba(34,211,238,.15)}
+.tablewrap{overflow-x:auto;border-radius:20px;border:1px solid var(--line);background:var(--card)}
+table{width:100%;border-collapse:collapse;min-width:860px}
+th{text-align:left;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;padding:13px 16px;border-bottom:1px solid var(--line)}
+td{padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.05);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr{cursor:pointer;transition:background .12s} tbody tr:hover{background:rgba(255,255,255,.045)}
+.ucell{display:flex;align-items:center;gap:12px;min-width:0}
+.av{width:38px;height:38px;border-radius:13px;display:grid;place-items:center;font-weight:800;color:#fff;background:var(--grad);flex:none}
+.un{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px} .em{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800;margin:1px 3px 1px 0}
+.b-prem{background:rgba(251,191,36,.16);color:var(--gold)} .b-ver{background:rgba(34,211,238,.16);color:var(--cyan)}
+.b-ban{background:rgba(251,113,133,.18);color:var(--red)} .b-adm{background:rgba(139,92,246,.2);color:#c4b5fd}
+.b-free{background:rgba(255,255,255,.08);color:var(--muted)} .b-ok{background:rgba(52,211,153,.16);color:var(--green)} .b-warn{background:rgba(245,158,11,.18);color:var(--amber)}
+.pager{display:flex;align-items:center;justify-content:space-between;margin-top:14px;color:var(--muted)}
+.empty{padding:44px;text-align:center;color:var(--muted)}
+
+/* ---------- drawer / modal ---------- */
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);z-index:41;background:linear-gradient(180deg,#0b1238,#060a22);border-left:1px solid var(--line);padding:26px;overflow-y:auto;box-shadow:-30px 0 80px rgba(0,0,0,.5)}
+.drawer h2{margin:0}
+.x{float:right;border:0;background:var(--card2);border-radius:10px;width:34px;height:34px;font-size:18px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:8px 14px;margin:14px 0}
+.kv dt{color:var(--muted)} .kv dd{margin:0;word-break:break-word}
+.sec{margin-top:22px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.list .it{padding:11px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.list .it:last-child{border-bottom:0}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:60;padding:12px 18px;border-radius:14px;background:#0f1a4a;border:1px solid var(--line);box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.toast.bad{border-color:var(--red)} .toast.ok{border-color:var(--green)}
+svg text{fill:var(--muted);font-size:10px}
+
+@media (max-width:980px){
+  #app{grid-template-columns:1fr} aside{position:fixed;z-index:30;width:250px;transform:translateX(-100%);transition:.2s} aside.open{transform:none}
+  .burger{display:inline-block} .two,.three{grid-template-columns:1fr} main{padding:18px 14px 50px}
+}
+</style>
+</head>
+<body>
+
+<!-- ===================== LOGIN ===================== -->
+<section id="login">
+  <form class="login-card" id="loginForm" autocomplete="on">
+    <div class="brand"><div class="logo">Z</div><span>Zuno Admin</span></div>
+    <h2>Welcome back</h2>
+    <p>Sign in with your administrator account.</p>
+    <label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
+    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+    <div class="err" id="loginErr"></div>
+    <button class="btn" id="loginBtn" style="width:100%;margin-top:6px">Sign in</button>
+  </form>
+</section>
+
+<!-- ===================== APP ===================== -->
+<div id="app" class="hidden">
+  <aside id="side">
+    <div class="brand"><div class="logo">Z</div><span>Zuno Admin</span></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">All actions are recorded.<br>Handle personal data with care.</div>
+  </aside>
+  <main>
+    <div class="top">
+      <button class="btn ghost sm burger" id="burger">Menu</button>
+      <h1 id="title">Overview</h1><div class="sp"></div>
+      <div class="who"><span class="crown">ADMIN</span><b id="whoName"></b><button class="btn ghost sm" id="logout">Sign out</button></div>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="layer"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+"use strict";
+/* ============ tiny helpers ============ */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n) => Number(n || 0).toLocaleString();
+function ago(iso) {
+  if (!iso) return "never";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  if (s < 86400 * 45) return Math.floor(s / 86400) + " d ago";
+  return new Date(iso).toLocaleDateString();
+}
+const when = (iso) => (iso ? new Date(iso).toLocaleString() : "-");
+function flag(code) {
+  const c = String(code || "").toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return "\u{1F30D}";
+  return String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65, 0x1f1e6 + c.charCodeAt(1) - 65);
+}
+const initial = (n) => esc((String(n || "?")[0] || "?").toUpperCase());
+function toast(msg, kind) {
+  const t = $("toast");
+  t.textContent = msg; t.className = "toast " + (kind || "");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 3600);
+}
+
+/* ============ API ============ */
+const KEY = "zuno_admin_token";
+let token = sessionStorage.getItem(KEY) || "";
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+async function api(path, opts = {}) {
+  const res = await fetch("/api/v1" + path, {
+    method: opts.method || "GET",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (res.status === 401) { signOut(); throw new ApiError(401, "Session ended. Please sign in again."); }
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) {
+    const d = data && data.detail;
+    throw new ApiError(res.status, typeof d === "string" ? d : "Something went wrong (" + res.status + ")");
+  }
+  return data;
+}
+async function openDocument(docId) {          // documents need the login header, so fetch them as a file
+  const res = await fetch("/api/v1/verification/admin/documents/" + encodeURIComponent(docId), { headers: { Authorization: "Bearer " + token } });
+  if (!res.ok) throw new ApiError(res.status, "Could not open the document.");
+  const blob = await res.blob();
+  window.open(URL.createObjectURL(blob), "_blank", "noopener");
+}
+
+/* ============ view builders (return HTML strings; all data is escaped) ============ */
+function kpi(label, value, sub, cls, icon) {
+  return `<div class="card kpi ${cls || ""}"><div class="lab"><span>${icon || ""}</span>${esc(label)}</div><div class="val">${num(value)}</div><div class="sub">${esc(sub || "")}</div></div>`;
+}
+function chartBars(series) {
+  const max = Math.max(1, ...series.map((d) => d.count));
+  const w = 560, h = 170, pad = 26, bw = (w - pad * 2) / series.length;
+  const bars = series.map((d, i) => {
+    const bh = Math.round(((h - 50) * d.count) / max);
+    const x = pad + i * bw + 4, y = h - 24 - bh;
+    return `<rect x="${x}" y="${y}" width="${bw - 8}" height="${Math.max(bh, 2)}" rx="5" fill="url(#g)"><title>${esc(d.date)}: ${d.count}</title></rect>` +
+      `<text x="${x + (bw - 8) / 2}" y="${h - 8}" text-anchor="middle">${esc(d.date.slice(8))}</text>` +
+      (d.count ? `<text x="${x + (bw - 8) / 2}" y="${y - 5}" text-anchor="middle" style="fill:#cfe0ff">${d.count}</text>` : "");
+  }).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="New accounts per day"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>${bars}</svg>`;
+}
+function donut(premium, free) {
+  const total = Math.max(1, premium + free), r = 54, c = 2 * Math.PI * r, p = (premium / total) * c;
+  return `<svg viewBox="0 0 140 140" width="150" role="img" aria-label="Premium versus free users"><circle cx="70" cy="70" r="${r}" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="16"/>` +
+    `<circle cx="70" cy="70" r="${r}" fill="none" stroke="#fbbf24" stroke-width="16" stroke-linecap="round" stroke-dasharray="${p} ${c - p}" transform="rotate(-90 70 70)"/>` +
+    `<text x="70" y="68" text-anchor="middle" style="fill:#fff;font-size:22px;font-weight:800">${Math.round((premium / total) * 100)}%</text><text x="70" y="86" text-anchor="middle">premium</text></svg>`;
+}
+function viewOverview(o) {
+  const u = o.users, q = o.queues;
+  const maxC = Math.max(1, ...o.countries.map((c) => c.count));
+  return `
+  <div class="grid kpis">
+    ${kpi("Total users", u.total, "all accounts", "", "\u{1F465}")}
+    ${kpi("Premium users", u.premium, "active subscriptions", "gold", "\u{1F451}")}
+    ${kpi("Free users", u.free, "no active subscription", "", "\u{1F9D1}")}
+    ${kpi("Verified accounts", u.verified, "approved applications", "", "\u2705")}
+    ${kpi("Banned accounts", u.banned, "cannot log in", "red", "\u{1F6AB}")}
+    ${kpi("Online now", u.online_now, "connected to chat", "green", "\u{1F7E2}")}
+    ${kpi("New today", o.signups.today, "new accounts", "violet", "\u2728")}
+    ${kpi("New this week", o.signups.last_7_days, "last 7 days", "violet", "\u{1F4C8}")}
+  </div>
+  <div class="grid three" style="margin-top:16px">
+    <div class="card clickable" data-go="verification"><h3>Verification requests</h3><div class="val" style="font-size:30px;font-weight:800">${num(q.pending_verification)}</div><div class="muted">waiting for your decision</div></div>
+    <div class="card clickable" data-go="reports"><h3>Open reports</h3><div class="val" style="font-size:30px;font-weight:800">${num(q.open_reports)}</div><div class="muted">${num(q.reported_accounts)} accounts reported</div></div>
+    <div class="card clickable" data-go="banned"><h3>Banned accounts</h3><div class="val" style="font-size:30px;font-weight:800">${num(u.banned)}</div><div class="muted">tap to review</div></div>
+  </div>
+  <div class="grid two" style="margin-top:16px">
+    <div class="card"><h3>New accounts, last 14 days</h3>${chartBars(o.signups.series)}</div>
+    <div class="card"><h3>Premium vs free</h3><div class="row" style="justify-content:center">${donut(u.premium, u.free)}
+      <div><div><span class="badge b-prem">Premium</span> <b>${num(u.premium)}</b></div><div style="margin-top:8px"><span class="badge b-free">Free</span> <b>${num(u.free)}</b></div></div></div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Top countries</h3>
+    ${o.countries.length ? o.countries.map((c) => `<div class="crow"><span class="nm">${flag(c.code)} ${esc(c.name)}</span><div class="bar"><i style="width:${Math.round((c.count / maxC) * 100)}%"></i></div><span class="n">${num(c.count)}</span></div>`).join("") : '<div class="muted">No data yet.</div>'}
+  </div>`;
+}
+function badges(u) {
+  return (u.role === "admin" ? '<span class="badge b-adm">ADMIN</span>' : "") +
+    (u.is_premium ? '<span class="badge b-prem">PREMIUM</span>' : '<span class="badge b-free">FREE</span>') +
+    (u.is_verified ? '<span class="badge b-ver">VERIFIED</span>' : "") +
+    (u.is_banned ? '<span class="badge b-ban">BANNED</span>' : "");
+}
+function userRows(list) {
+  if (!list.length) return `<tr><td colspan="7" class="empty">No users found.</td></tr>`;
+  return list.map((u) => `<tr data-user="${esc(u.id)}">
+    <td><div class="ucell"><div class="av">${initial(u.username)}</div><div style="min-width:0"><div class="un">${esc(u.username)}</div><div class="em">${esc(u.email)}</div></div></div></td>
+    <td>${flag(u.country)} ${esc(u.country_name || "Not set")}</td>
+    <td class="mono">${esc(u.ip || "-")}</td>
+    <td>${esc(ago(u.last_seen))}</td>
+    <td>${badges(u)}</td>
+    <td>${u.open_reports ? '<span class="badge b-warn">' + u.open_reports + " open</span>" : '<span class="muted">0</span>'}</td>
+    <td class="muted">${esc(ago(u.created_at))}</td></tr>`).join("");
+}
+function usersTable(list) {
+  return `<div class="tablewrap"><table><thead><tr><th>User</th><th>Country</th><th>Last IP address</th><th>Last seen</th><th>Status</th><th>Reports</th><th>Joined</th></tr></thead><tbody>${userRows(list)}</tbody></table></div>`;
+}
+function drawerUser(u) {
+  const ips = u.ip_history.length ? u.ip_history.map((e) => `<div class="it"><span class="mono"><b>${esc(e.ip)}</b></span> <span class="badge b-free">${esc(e.event)}</span> <span class="muted">${esc(when(e.at))}</span>
+      <div class="muted" style="font-size:12px;word-break:break-all">${esc(e.user_agent)}${e.forwarded && e.forwarded !== e.ip ? "<br>chain: " + esc(e.forwarded) : ""}</div></div>`).join("") : '<div class="muted">No IP recorded yet. It is saved the next time this person logs in.</div>';
+  const reps = u.reports.length ? u.reports.map((r) => `<div class="it"><span class="badge ${r.status === "open" ? "b-warn" : "b-free"}">${esc(r.status)}</span> <b>${esc(r.reason)}</b> <span class="muted">on a ${esc(r.target_type)} by ${esc(r.reporter || "?")} · ${esc(ago(r.at))}</span>
+      ${r.details ? '<div class="muted" style="font-size:12.5px">' + esc(r.details) + "</div>" : ""}</div>`).join("") : '<div class="muted">No reports against this account.</div>';
+  return `<button class="x" data-close="1" aria-label="Close">\u00d7</button>
+  <div class="ucell"><div class="av" style="width:54px;height:54px;font-size:22px">${initial(u.username)}</div><div><h2>${esc(u.username)}</h2><div class="muted">${esc(u.email)}</div></div></div>
+  <div style="margin-top:12px">${badges(u)}</div>
+  <dl class="kv">
+    <dt>Country</dt><dd>${flag(u.country)} ${esc(u.country_name || "Not set")}</dd>
+    <dt>Last IP address</dt><dd class="mono">${esc(u.ip || "-")}</dd>
+    <dt>Different IPs seen</dt><dd>${num(u.distinct_ips)}</dd>
+    <dt>Joined</dt><dd>${esc(when(u.created_at))}</dd>
+    <dt>Last seen</dt><dd>${esc(when(u.last_seen))}</dd>
+    <dt>Premium</dt><dd>${u.is_premium ? "Yes, " + esc(u.premium_plan || "") + " until " + esc(when(u.premium_expires_at)) : "No"}</dd>
+    <dt>Verification</dt><dd>${esc(String(u.verification_status).replace(/_/g, " "))}</dd>
+    <dt>Level / coins</dt><dd>${num(u.level)} / ${num(u.coins)}</dd>
+    <dt>Reports filed</dt><dd>${num(u.reports_filed)}</dd>
+    <dt>Bio</dt><dd>${esc(u.bio || "-")}</dd>
+    <dt>User id</dt><dd class="mono" style="font-size:11.5px">${esc(u.id)}</dd>
+  </dl>
+  ${u.role === "admin" ? "" : u.is_banned
+    ? `<div class="row"><button class="btn good" data-unban="${esc(u.id)}">Unban this account</button></div>`
+    : `<label for="banReason">Reason (kept in the activity log)</label><input id="banReason" type="text" maxlength="200" placeholder="Why are you banning this account?"><div class="row" style="margin-top:12px"><button class="btn bad" data-ban="${esc(u.id)}">Ban this account</button></div>`}
+  <div class="sec"><h3>IP address history</h3><div class="list">${ips}</div></div>
+  <div class="sec"><h3>Reports against this account</h3><div class="list">${reps}</div></div>`;
+}
+const VSTATUS = [["under_review", "Under review"], ["more_info_required", "More info"], ["payment_pending", "Unpaid"], ["approved", "Approved"], ["rejected", "Rejected"], ["revoked", "Revoked"]];
+const vbadge = (s) => `<span class="badge ${s === "approved" ? "b-ok" : s === "under_review" ? "b-warn" : s === "rejected" || s === "revoked" ? "b-ban" : "b-free"}">${esc(String(s).replace(/_/g, " ").toUpperCase())}</span>`;
+function viewVerification(list, status) {
+  const chips = VSTATUS.map(([k, l]) => `<button class="chip ${k === status ? "on" : ""}" data-vstatus="${k}">${l}</button>`).join("");
+  const rows = list.length ? list.map((a) => `<tr data-app="${esc(a.id)}"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div><div class="un">${esc(a.full_name)}</div><div class="em">@${esc(a.username)}</div></div></div></td>
+      <td>${esc(a.category)}</td><td>${vbadge(a.status)}</td><td>${a.payment_status === "paid" ? '<span class="badge b-ok">PAID</span>' : '<span class="badge b-warn">' + esc((a.payment_status || "no payment").toUpperCase()) + "</span>"}</td><td class="muted">${esc(ago(a.created_at))}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">Nothing here.</td></tr>`;
+  return `<div class="tools"><div class="chips">${chips}</div></div><div class="tablewrap"><table><thead><tr><th>Applicant</th><th>Category</th><th>Status</th><th>Fee</th><th>Sent</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function drawerApp(a) {
+  const docs = a.documents.length ? a.documents.map((d) => `<div class="it row"><span>\u{1F4C4} ${esc(d.name)} <span class="muted">(${Math.round(d.size / 1024)} KB)</span></span><button class="btn ghost sm" data-doc="${esc(d.id)}">Open</button></div>`).join("") : '<div class="muted">No documents.</div>';
+  const links = (a.social_links || []).map((l) => `<div class="mono" style="word-break:break-all">${esc(typeof l === "string" ? l : JSON.stringify(l))}</div>`).join("") || "-";
+  const hist = (a.reviews || []).map((r) => `<div class="it"><b>${esc(r.decision)}</b> <span class="muted">${esc(when(r.at))}</span>${r.reason ? "<div>" + esc(r.reason) + "</div>" : ""}</div>`).join("") || '<div class="muted">No decisions yet.</div>';
+  const can = (s) => (s === "under_review" ? ["approve", "reject", "request-info"] : s === "approved" ? ["revoke"] : s === "more_info_required" ? ["reject"] : []);
+  const acts = can(a.status).map((x) => ({ approve: '<button class="btn good" data-act="approve">Approve</button>', reject: '<button class="btn bad" data-act="reject">Reject</button>',
+    "request-info": '<button class="btn warn" data-act="request-info">Ask for more info</button>', revoke: '<button class="btn bad" data-act="revoke">Remove badge</button>' }[x])).join("");
+  return `<button class="x" data-close="1" aria-label="Close">\u00d7</button><h2>${esc(a.full_name)}</h2><div class="muted">@${esc(a.username)} · ${esc(a.category)}</div>
+  <div style="margin-top:10px">${vbadge(a.status)} ${a.payment_status === "paid" ? '<span class="badge b-ok">FEE PAID</span>' : '<span class="badge b-warn">FEE ' + esc((a.payment_status || "NOT PAID").toUpperCase()) + "</span>"}</div>
+  <dl class="kv"><dt>Why verify</dt><dd>${esc(a.reason || "-")}</dd><dt>Website</dt><dd>${esc(a.website || "-")}</dd><dt>Social links</dt><dd>${links}</dd><dt>Notes</dt><dd>${esc(a.notes || "-")}</dd>
+  ${a.payment ? `<dt>Payment</dt><dd>${esc(a.payment.provider)} · ${esc(a.payment.status)} · ${(a.payment.amount_cents / 100).toFixed(2)} ${esc(a.payment.currency)}</dd>` : ""}
+  ${a.rejection_reason ? `<dt>Last reason</dt><dd>${esc(a.rejection_reason)}</dd>` : ""}</dl>
+  <div class="sec"><h3>Documents</h3><div class="list">${docs}</div></div>
+  <div class="sec"><h3>Decision history</h3><div class="list">${hist}</div></div>
+  ${acts ? `<div class="sec"><label for="reason">Reason (required to reject or ask for more info; the user will see it)</label><textarea id="reason" rows="3" maxlength="500"></textarea><div class="row" style="margin-top:12px">${acts}</div></div>` : ""}`;
+}
+function viewReports(accounts, reports) {
+  const acc = accounts.length ? accounts.map((a) => `<tr data-user="${esc(a.id)}"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div class="un">${esc(a.username)}</div></div></td><td>${flag(a.country)} ${esc(a.country_name || "Not set")}</td><td><span class="badge b-warn">${a.reports} open</span></td><td>${a.is_banned ? '<span class="badge b-ban">BANNED</span>' : '<span class="badge b-free">ACTIVE</span>'}</td><td class="muted">${esc(ago(a.last_report))}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No accounts are being reported.</td></tr>`;
+  const rep = reports.length ? reports.map((r) => `<div class="card" style="margin-bottom:12px"><div class="row"><span class="badge b-warn">${esc(String(r.target_type).toUpperCase())}</span><b>${esc(r.reason)}</b><span class="muted">${esc(r.reporter || "?")} reported ${esc(r.reported || "a deleted account")} · ${esc(ago(r.created_at))}</span></div>
+      ${r.details ? '<div style="margin:8px 0" class="muted">' + esc(r.details) + "</div>" : ""}
+      <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-rres="dismiss" data-id="${esc(r.id)}">Dismiss</button><button class="btn warn sm" data-rres="actioned" data-id="${esc(r.id)}">Mark as handled</button>${r.reported_user_id ? `<button class="btn bad sm" data-rres="ban" data-id="${esc(r.id)}">Ban the account</button>` : ""}</div></div>`).join("")
+    : '<div class="card empty">No open reports. All clear.</div>';
+  return `<div class="card" style="margin-bottom:16px"><h3>Most reported accounts</h3></div><div class="tablewrap"><table><thead><tr><th>Account</th><th>Country</th><th>Reports</th><th>Status</th><th>Latest</th></tr></thead><tbody>${acc}</tbody></table></div>
+  <h3 style="margin:26px 0 14px">Open reports</h3>${rep}`;
+}
+function viewActivity(rows) {
+  return `<div class="card"><div class="list">${rows.length ? rows.map((r) => `<div class="it"><span class="badge ${r.action === "ban" ? "b-ban" : "b-ok"}">${esc(r.action.toUpperCase())}</span> <b>${esc(r.admin)}</b> → ${esc(r.target || "-")} <span class="muted">${esc(when(r.at))}</span>${r.details ? '<div class="muted" style="font-size:12.5px">' + esc(r.details) + "</div>" : ""}</div>`).join("") : '<div class="muted">Nothing yet.</div>'}</div></div>`;
+}
+
+/* ============ app logic ============ */
+const PAGES = [["overview", "Overview", "\u{1F4CA}"], ["users", "Users", "\u{1F465}"], ["verification", "Verification", "\u2705"], ["reports", "Reports", "\u{1F6A9}"], ["banned", "Banned", "\u{1F6AB}"], ["activity", "Activity log", "\u{1F4DC}"]];
+let page = "overview", pill = {}, usersState = { q: "", filter: "all", page: 1 }, vStatus = "under_review";
+
+function buildNav() {
+  $("nav").innerHTML = PAGES.map(([k, l, i]) => `<button data-page="${k}" class="${k === page ? "on" : ""}"><span class="ico">${i}</span>${l}${pill[k] ? `<span class="pill">${pill[k]}</span>` : ""}</button>`).join("");
+}
+function loading() { $("view").innerHTML = '<div class="empty">Loading...</div>'; }
+async function show(p) {
+  page = p; $("title").textContent = PAGES.find((x) => x[0] === p)[1]; buildNav(); $("side").classList.remove("open"); loading();
+  try {
+    if (p === "overview") {
+      const o = await api("/admin/overview"); pill = { verification: o.queues.pending_verification, reports: o.queues.open_reports }; buildNav();
+      $("view").innerHTML = viewOverview(o);
+    } else if (p === "users" || p === "banned") {
+      if (p === "banned") usersState = { q: "", filter: "banned", page: 1 };
+      await renderUsers(p === "users");
+    } else if (p === "verification") {
+      const l = await api("/verification/admin/applications?status=" + encodeURIComponent(vStatus) + "&limit=100");
+      $("view").innerHTML = viewVerification(l, vStatus);
+    } else if (p === "reports") {
+      const [a, r] = await Promise.all([api("/admin/reported-accounts"), api("/safety/admin/reports?status=open&limit=100")]);
+      $("view").innerHTML = viewReports(a, r);
+    } else if (p === "activity") {
+      $("view").innerHTML = viewActivity(await api("/admin/actions"));
+    }
+  } catch (e) { if (e.status !== 401) $("view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+}
+async function renderUsers(withTools) {
+  const s = usersState;
+  const d = await api("/admin/users?q=" + encodeURIComponent(s.q) + "&filter=" + s.filter + "&page=" + s.page + "&limit=25");
+  const chips = [["all", "All"], ["premium", "Premium"], ["free", "Free"], ["verified", "Verified"], ["banned", "Banned"], ["admin", "Admins"]]
+    .map(([k, l]) => `<button class="chip ${k === s.filter ? "on" : ""}" data-filter="${k}">${l}</button>`).join("");
+  const pages = Math.max(1, Math.ceil(d.total / d.limit));
+  $("view").innerHTML = (withTools ? `<div class="tools"><input class="search" id="q" type="text" placeholder="Search by username or email" value="${esc(s.q)}"><div class="chips">${chips}</div></div>` : "") +
+    usersTable(d.users) +
+    `<div class="pager"><span>${num(d.total)} accounts</span><span><button class="btn ghost sm" data-pg="-1" ${s.page <= 1 ? "disabled" : ""}>Previous</button> &nbsp; Page ${s.page} of ${pages} &nbsp; <button class="btn ghost sm" data-pg="1" ${s.page >= pages ? "disabled" : ""}>Next</button></span></div>`;
+  if (withTools) { const q = $("q"); if (q && document.activeElement !== q && s._focus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+}
+function closeLayer() { $("layer").innerHTML = ""; }
+function openDrawer(html) { $("layer").innerHTML = `<div class="veil" data-close="1"></div><div class="drawer">${html}</div>`; }
+async function openUser(id) {
+  try { const u = await api("/admin/users/" + encodeURIComponent(id)); openDrawer(drawerUser(u)); } catch (e) { toast(e.message, "bad"); }
+}
+let currentApp = null;
+async function openApp(id) {
+  try { currentApp = await api("/verification/admin/applications/" + encodeURIComponent(id)); openDrawer(drawerApp(currentApp)); } catch (e) { toast(e.message, "bad"); }
+}
+
+document.addEventListener("click", async (ev) => {
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres]");
+  if (!t) return;
+  const d = t.dataset;
+  try {
+    if (d.page || d.go) return show(d.page || d.go);
+    if (d.close) return closeLayer();
+    if (d.user) return openUser(d.user);
+    if (d.app) return openApp(d.app);
+    if (d.filter) { usersState = { q: usersState.q, filter: d.filter, page: 1 }; return renderUsers(true); }
+    if (d.pg) { usersState.page = Math.max(1, usersState.page + Number(d.pg)); return renderUsers(page === "users"); }
+    if (d.vstatus) { vStatus = d.vstatus; return show("verification"); }
+    if (d.doc) return await openDocument(d.doc);
+    if (d.ban) {
+      if (!confirm("Ban this account? They will be logged out and cannot sign in.")) return;
+      await api("/admin/users/" + encodeURIComponent(d.ban) + "/ban", { method: "POST", body: { reason: ($("banReason") || {}).value || "" } });
+      toast("Account banned", "ok"); closeLayer(); return show(page);
+    }
+    if (d.unban) {
+      await api("/admin/users/" + encodeURIComponent(d.unban) + "/unban", { method: "POST", body: { reason: "" } });
+      toast("Account unbanned", "ok"); closeLayer(); return show(page);
+    }
+    if (d.act && currentApp) {
+      const reason = (($("reason") || {}).value || "").trim();
+      if (d.act !== "approve" && reason.length < 3) return toast("Please write a reason first.", "bad");
+      await api("/verification/admin/applications/" + encodeURIComponent(currentApp.id) + "/" + d.act, { method: "POST", body: { reason } });
+      toast("Done", "ok"); closeLayer(); return show("verification");
+    }
+    if (d.rres) {
+      if (d.rres === "ban" && !confirm("Ban the reported account?")) return;
+      await api("/safety/admin/reports/" + encodeURIComponent(d.id) + "/resolve", { method: "POST", body: { action: d.rres } });
+      toast("Report updated", "ok"); return show("reports");
+    }
+  } catch (e) { toast(e.message, "bad"); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLayer(); });
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id === "q") {
+    clearTimeout(window._qt);
+    window._qt = setTimeout(() => { usersState = { q: e.target.value, filter: usersState.filter, page: 1, _focus: true }; renderUsers(true); }, 350);
+  }
+});
+
+/* ============ login / logout ============ */
+function signOut() {
+  token = ""; sessionStorage.removeItem(KEY);
+  $("app").classList.add("hidden"); $("login").classList.remove("hidden"); closeLayer();
+}
+async function enter(name) {
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden"); $("whoName").textContent = name || "";
+  show("overview");
+}
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("loginErr").textContent = ""; $("loginBtn").disabled = true;
+  try {
+    const r = await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: $("em").value.trim(), password: $("pw").value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Could not sign in.");
+    token = d.access_token;
+    const who = await fetch("/api/v1/verification/admin/whoami", { headers: { Authorization: "Bearer " + token } });
+    if (!who.ok) { token = ""; throw new Error("This account is not an administrator."); }
+    sessionStorage.setItem(KEY, token); $("pw").value = "";
+    const me = await api("/auth/me"); enter(me.username);
+  } catch (err) { $("loginErr").textContent = err.message; } finally { $("loginBtn").disabled = false; }
+});
+$("logout").addEventListener("click", signOut);
+$("burger").addEventListener("click", () => $("side").classList.toggle("open"));
+(async function boot() {
+  if (!token) return;
+  try { await api("/verification/admin/whoami"); const me = await api("/auth/me"); enter(me.username); } catch (_) { signOut(); }
+})();
+</script>
+</body>
+</html>

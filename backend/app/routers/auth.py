@@ -15,9 +15,10 @@ from app.services.referral import apply_referral
 from app.services.userextra import extras
 from app.services.safety import get_safety
 from app.services.safety_rules import parse_birthday
-from app.services import emailcodes
+from app.services import emailcodes, ip_log
 from app.services.mailer import email_enabled
-from app.services.ratelimit import guard
+from app.services.ratelimit import guard, hit
+from app.services.token_guard import revoke_all
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -94,19 +95,29 @@ def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
         except Exception as e:
             print(f"[register referral error] {e}")
 
+    ip_log.record_request(user.id, request, "register")
     token = create_access_token(sub=user.id)
     return TokenOut(access_token=token)
+
+
+def _account_guard(name: str, email: str, limit: int, window: int) -> None:
+    """Limit attempts per ACCOUNT, whatever the visitor's IP header says. The per-IP limit can be
+    dodged by sending a fake X-Forwarded-For, this one cannot."""
+    if not hit(f"{name}-acct:{(email or '').strip().lower()}", limit, window):
+        raise HTTPException(status_code=429, detail="Too many attempts. Please wait a few minutes and try again.")
 
 
 @router.post("/login", response_model=TokenOut)
 def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     guard(request, "login", 10, 600, data.email.lower())
+    _account_guard("login", data.email, 12, 600)
     user = db.query(User).filter(User.email == data.email.lower()).first()
     if not user or not verify_password(data.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if user.is_banned:
         raise HTTPException(status_code=403, detail="Account banned")
 
+    ip_log.record_request(user.id, request, "login")
     token = create_access_token(sub=user.id)
     return TokenOut(access_token=token)
 
@@ -164,6 +175,7 @@ class ResetIn(BaseModel):
 @router.post("/password/reset")
 def reset_password(data: ResetIn, request: Request, db: Session = Depends(get_db)):
     guard(request, "reset", 10, 3600)
+    _account_guard("reset", data.email, 10, 3600)
     if not (8 <= len(data.new_password) <= 128):
         raise HTTPException(status_code=400, detail="Password must be 8-128 characters.")
     user = db.query(User).filter(User.email == data.email.lower()).first()
@@ -171,4 +183,12 @@ def reset_password(data: ResetIn, request: Request, db: Session = Depends(get_db
         raise HTTPException(status_code=400, detail="Invalid or expired code")
     user.password_hash = hash_password(data.new_password)
     db.commit()
+    revoke_all(db, user.id)        # anyone who had this account's old login is signed out
+    return {"ok": True}
+
+
+@router.post("/logout-all")
+def logout_all(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Sign this account out on every device (all earlier login tokens stop working)."""
+    revoke_all(db, user.id)
     return {"ok": True}

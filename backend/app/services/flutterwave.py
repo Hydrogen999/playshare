@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.services.payment_checks import check_payment
 from app.models.purchase import Purchase
 from app.services.ledger import grant_tokens
 
@@ -178,10 +179,10 @@ async def verify_transaction(db: Session, tx_ref: str) -> dict:
         db.commit()
         return {"ok": False, "error": f"Payment not successful: {tx.get('status')}"}
 
-    paid_amount = float(tx.get("amount", 0))
-    expected = purchase.amount_kobo / 100.0
-    if paid_amount < expected - 0.01:
-        return {"ok": False, "error": f"Amount mismatch: got {paid_amount}, expected {expected}"}
+    problem = check_payment(tx, expected_amount_minor=purchase.amount_kobo, expected_currency=purchase.currency,
+                            reference=tx_ref, amount_in_major_units=True)
+    if problem:
+        return {"ok": False, "error": f"{problem} — contact support"}
 
     purchase.status = "paid"
     purchase.paystack_ref = str(tx.get("id"))

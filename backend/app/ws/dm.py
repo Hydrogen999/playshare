@@ -16,7 +16,8 @@ from app.models.token import TokenAccount, LedgerTransaction, LedgerEntry
 from app.models.user import User, Profile
 from app.security import decode_token
 from app.models.social import Friendship
-from app.services import call_log, fcm
+from app.services import call_log, fcm, ip_log
+from app.services.token_guard import token_ok
 from app.services.ratelimit import hit
 from app.services.media import is_own_media_url
 from app.services.safety import blocked_ids, can_see, check_interaction, is_blocked, peek_safety
@@ -329,6 +330,19 @@ def _mark_seen(reader_id, sender_id):
             DirectMessage.read_at.is_(None),
         ).update({"read_at": func.now()}, synchronize_session=False)
         db.commit()
+
+def _is_banned(user_id: str, iat=None) -> bool:
+    """True when this person must not connect: banned, deleted, or the token was revoked."""
+    try:
+        with SessionLocal() as db:
+            u = db.get(User, user_id)
+            if u is None or bool(u.is_banned):
+                return True                              # deleted accounts cannot connect either
+            return not token_ok(db, user_id, iat)
+    except Exception:
+        logger.exception("ban check failed")
+        return False                                     # never lock everyone out because of a database hiccup
+
 
 def _save_missed_call(caller_id, callee_id, call_type) -> dict:
     with SessionLocal() as db:
@@ -889,6 +903,12 @@ async def dm_websocket(ws: WebSocket, token: str = Query(...)):
     if not user_id:
         await ws.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+
+    # A banned account must not keep chatting or calling with an old login token.
+    if await asyncio.to_thread(_is_banned, user_id, payload.get("iat")):
+        await ws.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    asyncio.create_task(asyncio.to_thread(ip_log.record_socket, user_id, ws, "connect"))
 
     await dm_hub.connect(user_id, ws)
 

@@ -7,29 +7,29 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.services.payment_checks import check_payment
 from app.models.premium import PremiumSubscription
 from app.models.user import User
 
-# Prices are in US dollars (paid in USDT, or by card in USD). Edit here to change them.
 PLANS = {
     "monthly": {
         "id": "monthly",
         "label": "Premium Monthly",
-        "amount_cents": 300,
+        "amount_kobo": 70000,
         "days": 30,
-        "price_label": "$3 / month",
+        "price_label": "₦700 / month",
     },
     "yearly": {
         "id": "yearly",
         "label": "Premium Yearly",
-        "amount_cents": 3000,
+        "amount_kobo": 700000,
         "days": 365,
-        "price_label": "$30 / year",
-        "savings": "Save $6",
+        "price_label": "₦7,000 / year",
+        "savings": "Save ₦1,400",
     },
 }
 
-CURRENCY = "USD"
+CURRENCY = "NGN"
 
 
 def list_plans() -> list[dict]:
@@ -133,9 +133,64 @@ async def initialize_subscription(
     user_email: str,
     plan_id: str,
 ) -> dict:
-    """The old naira/Paystack checkout is retired: Premium is now bought in dollars
-    through POST /api/v1/pay/premium (USDT or card)."""
-    return {"ok": False, "error": "Premium is now paid in dollars from the app. Please update the app."}
+    plan = get_plan(plan_id)
+    if not plan:
+        return {"ok": False, "error": "Invalid plan"}
+
+    if not settings.PAYSTACK_SECRET_KEY:
+        return {"ok": False, "error": "Payments not configured"}
+
+    reference = f"psm_{uuid.uuid4().hex[:24]}"
+
+    sub = PremiumSubscription(
+        user_id=user_id,
+        plan=plan_id,
+        reference=reference,
+        amount_kobo=plan["amount_kobo"],
+        currency=CURRENCY,
+        status="pending",
+    )
+    db.add(sub)
+    db.commit()
+
+    callback = settings.PAYSTACK_CALLBACK_URL.replace("/buy/callback", "/premium/callback")
+
+    body = {
+        "email": user_email,
+        "amount": plan["amount_kobo"],
+        "currency": CURRENCY,
+        "reference": reference,
+        "callback_url": callback,
+        "metadata": {
+            "user_id": user_id,
+            "plan_id": plan_id,
+            "type": "premium",
+        },
+    }
+    headers = {
+        "Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(
+                f"{settings.PAYSTACK_BASE_URL}/transaction/initialize",
+                json=body,
+                headers=headers,
+            )
+            data = r.json()
+    except Exception as e:
+        return {"ok": False, "error": f"Paystack error: {e}"}
+
+    if not data.get("status"):
+        return {"ok": False, "error": data.get("message", "Init failed")}
+
+    return {
+        "ok": True,
+        "reference": reference,
+        "authorization_url": data["data"]["authorization_url"],
+    }
 
 
 async def verify_subscription(db: Session, reference: str) -> dict:
@@ -178,8 +233,9 @@ async def verify_subscription(db: Session, reference: str) -> dict:
         db.commit()
         return {"ok": False, "error": f"Payment not successful: {tx.get('status')}"}
 
-    if int(tx.get("amount", 0)) < sub.amount_kobo:
-        return {"ok": False, "error": "Amount mismatch"}
+    problem = check_payment(tx, expected_amount_minor=sub.amount_kobo, expected_currency=sub.currency, reference=reference)
+    if problem:
+        return {"ok": False, "error": problem}
 
     plan = get_plan(sub.plan)
     days = plan["days"] if plan else 30

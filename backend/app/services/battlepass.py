@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.services.payment_checks import check_payment
 from app.models.battlepass import BattlePassPurchase, Season, SeasonProgress
 from app.models.cosmetic import UserCosmetic
 from app.models.user import User
@@ -412,8 +413,9 @@ async def verify_purchase(db: Session, reference: str) -> dict:
         db.commit()
         return {"ok": False, "error": f"Payment not successful: {tx.get('status')}"}
 
-    if int(tx.get("amount", 0)) < row.amount_kobo:
-        return {"ok": False, "error": "Amount mismatch"}
+    problem = check_payment(tx, expected_amount_minor=row.amount_kobo, expected_currency=row.currency, reference=reference)
+    if problem:
+        return {"ok": False, "error": problem}
 
     row.status = "paid"
     row.paid_at = _now()

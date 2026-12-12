@@ -24,9 +24,10 @@ def verify_password(password: str, hashed: str) -> bool:
 def create_access_token(sub: str, expires_minutes: int | None = None) -> str:
     minutes = expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
     exp = datetime.now(timezone.utc) + timedelta(minutes=minutes)
-    payload = {"sub": sub, "exp": exp}
+    payload = {"sub": sub, "exp": exp, "iat": datetime.now(timezone.utc)}
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+    return jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM],
+                      options={"require": ["exp", "sub"]}, leeway=10)

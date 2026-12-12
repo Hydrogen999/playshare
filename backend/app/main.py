@@ -10,11 +10,12 @@ from app import models  # noqa: F401
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.routers import (
-    achievements, ads, ai, auth, avatars, battlepass, chess, daily, dm,
+    achievements, admin, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, payments,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
     users, xp, groups, safety, media, calls, verification, life, follow, reels, word,
 )
+from app.services.http_security import SecurityMiddleware, secret_key_problem
 from app.services.ledger import bootstrap_ledger
 from app.ws import lobby as ws_lobby
 from app.ws import room as ws_room
@@ -22,8 +23,12 @@ from app.ws import dm as ws_dm  # <-- Imported correctly here
 
 Base.metadata.create_all(bind=engine)
 
+_key_problem = secret_key_problem(settings.SECRET_KEY, settings.DATABASE_URL)
+if _key_problem:
+    # Refuse to start on a real server with a guessable signing key: anyone could forge a login.
+    raise RuntimeError("[SECURITY] " + _key_problem)
 if settings.SECRET_KEY.startswith("dev-secret"):
-    print("[SECURITY WARNING] SECRET_KEY is the built-in default. Set a long random SECRET_KEY in the environment.")
+    print("[SECURITY WARNING] SECRET_KEY is the built-in default (fine only for local testing).")
 
 
 @asynccontextmanager
@@ -84,15 +89,24 @@ async def lifespan(app: FastAPI):
     word_task.cancel()
 
 
-app = FastAPI(title=settings.APP_NAME, version="1.0.0", lifespan=lifespan)
+_docs_on = settings.DATABASE_URL.startswith("sqlite") or settings.ENABLE_DOCS
+app = FastAPI(
+    title=settings.APP_NAME, version="1.0.0", lifespan=lifespan,
+    # The interactive API explorer lists every endpoint (admin ones too): only on local test servers.
+    docs_url="/docs" if _docs_on else None,
+    redoc_url="/redoc" if _docs_on else None,
+    openapi_url="/openapi.json" if _docs_on else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
-    allow_credentials=True,
+    allow_credentials="*" not in settings.cors_list,   # logins use a header token, not cookies; "*" + credentials is unsafe
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(SecurityMiddleware)      # safe headers on every response + request size limits
 
 # --- API ROUTERS ---
 app.include_router(auth.router)
@@ -124,6 +138,7 @@ app.include_router(safety.router)
 app.include_router(media.router)
 app.include_router(calls.router)
 app.include_router(ai.router)
+app.include_router(admin.router)
 app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)
@@ -170,6 +185,18 @@ def _serve(filename: str):
 @app.get("/")
 def root():
     return _serve("landing.html")
+
+
+@app.get("/admin")
+def admin_page():
+    """The administrator dashboard. It still needs an admin login to show any data."""
+    page = FRONTEND_DIR / "admin.html"
+    if not page.exists():
+        return JSONResponse({"error": "admin.html not found"}, status_code=500)
+    return FileResponse(page, headers={
+        "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+    })
 
 
 @app.get("/login")

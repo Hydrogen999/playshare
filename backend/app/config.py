@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
 
     ADMIN_USERNAMES: str = ""
+    ENABLE_DOCS: bool = False            # the /docs API explorer: off on real servers unless you set ENABLE_DOCS=true
 
     # Paystack (Nigeria — NGN)
     PAYSTACK_SECRET_KEY: str = ""
