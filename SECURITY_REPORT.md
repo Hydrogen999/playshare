@@ -41,3 +41,40 @@ It is **not** a penetration test. Nothing here was run against your live server.
 2. Set `CORS_ORIGINS` to your real website origin(s), not `*`.
 3. Never commit `.env`, Firebase JSON, payment keys. If any was pushed to GitHub, rotate it now.
 4. After the move to Postgres: use a database user that can only read/write the app's tables, and turn on automatic daily backups; test a restore once.
+
+
+---
+
+# Phase 8: admin dashboard security (this pass)
+
+## What changed (each point has automated tests: `test_admin_security.py`, `test_admin_deps.py`, `test_dashboard.js`)
+| Area | Before | Now |
+|---|---|---|
+| Sign-in | Same login as a normal user; anyone with an admin's password or stolen app token had full admin power | Separate admin sign-in: password **plus 2FA code** (authenticator app). Dashboard tokens use a different signing key and audience, so a normal app token can never open the dashboard and the reverse. |
+| 2FA | none | TOTP (RFC 6238, tested against the official test vectors). The secret is **not stored**: it is derived from `SECRET_KEY` + admin + version, so a stolen database copy gives nothing. One-time recovery codes (only hashes kept). A code can be used once. |
+| Sessions | none (24 h app token) | Every dashboard session is a row that can be ended **immediately**; 30 min idle limit; 8 h absolute limit; banning/removing an admin ends their sessions; password and role changes end sessions. |
+| Roles | one level, "admin" | super_admin, admin, moderator, support, analyst, checked **on the server** on every route. Support and moderators never receive email or IP data (the server hides it, and email search is disabled for them). |
+| Sensitive actions | one click | Ban/unban, verification decisions, ads changes, coin grants, team changes and ending other sessions need a **2FA code from the last 10 minutes**. |
+| Brute force | per-IP only (fakeable) | per-IP **and** per-account limits on sign-in and on 2FA codes; same error for every kind of wrong login (no account guessing); equal timing for unknown emails. |
+| Logging | basic ban log | Security log: every sign-in, failure, lock-out, new-address sign-in, recovery-code use, blocked action (403), 2FA change, role change. Email alert to the admin on new-address sign-in, recovery-code use and 2FA reset (needs your email provider key). |
+| Passwords | same as users | Admin password reset requires 12+ characters, mixed types, no common words. A weak current password is allowed (so nobody is locked out) but shows a warning banner and is logged. |
+| Dangerous endpoint | `POST /tokens/dev/grant` let ANY admin create up to 10,000 coins per call | Now super admin only, needs a fresh 2FA code, and every grant is written to the audit log. |
+| Reports | banning via a report left no record | Now logged, requires ban permission and a fresh 2FA code. |
+
+## Known limitations (please read)
+1. **First-time 2FA enrolment:** until an admin completes setup, someone who knows their password could enrol *their own* authenticator first. Do the setup straight after deploying. It is logged and the legitimate admin is alerted by email if email is configured.
+2. **The Flutter app's own verification screen** signs in with a normal login and has no 2FA. It is limited to verification routes. Set `ADMIN_APP_TOKEN_ACCESS=false` to switch it off completely.
+3. **IP addresses** come from the proxy header. They show where traffic appeared to come from, not exact locations, and a visitor can fake the first part of that header (the full chain is stored so you can see it).
+4. **Rate limits are kept in server memory** and restart with the server. Account lock-outs are therefore short-lived on a free host that sleeps.
+5. **`SECRET_KEY` rotation resets everyone's 2FA** (secrets are derived from it). Recovery: `python scripts/admin_reset_2fa.py USERNAME`.
+6. **Not built yet:** payment monitoring page, media/content moderation queue, push or SMS alerts, hardware-key (WebAuthn) login, IP allow-listing for the dashboard.
+7. **Testing honesty:** the permission, session, 2FA and dashboard code was run in automated tests with a simulated database and web framework. The database queries and new endpoints themselves have not been executed against a real database or a real browser. Test the checklist below after deploying.
+
+## Test it after deploying (15 minutes)
+1. Sign in, set up 2FA, download the recovery codes.
+2. Sign out, sign in again with a fresh code. Try the same code twice: the second try must fail.
+3. Ban a test account: a pop-up must ask for a code. Wait 10 minutes, ban another: asked again.
+4. Add a test moderator on Team: sign in as them. They must see no emails/IPs and no Team or Security pages.
+5. Copy a moderator session id and end it from Sessions as super admin: the moderator is kicked out within a second.
+6. Open `/admin` API calls with a normal app token (browser dev tools): they must answer 401.
+7. Try 10 wrong passwords: you must get "Too many attempts".

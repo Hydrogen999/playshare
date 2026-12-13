@@ -10,7 +10,7 @@ from app import models  # noqa: F401
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.routers import (
-    achievements, admin, ads, ai, auth, avatars, battlepass, chess, daily, dm,
+    achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, payments,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
     users, xp, groups, safety, media, calls, verification, life, follow, reels, word,
@@ -139,6 +139,7 @@ app.include_router(media.router)
 app.include_router(calls.router)
 app.include_router(ai.router)
 app.include_router(admin.router)
+app.include_router(admin_auth.router)
 app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)

@@ -4,7 +4,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_current_user
+from app.services.admin_deps import require_perm_user
 from app.models.user import User
 from app.services import verification as svc
 from app.services.verification_rules import MAX_DOC_BYTES
@@ -51,13 +52,9 @@ def delete_document(app_id: str, doc_id: str, db: Session = Depends(get_db), me:
     return _run(svc.delete_document, db, me.id, app_id, doc_id)
 
 
-class PayIn(BaseModel):
-    method: str = "card"     # "usdt" (crypto) or "card"
-
-
 @router.post("/applications/{app_id}/pay")
-def pay(app_id: str, data: PayIn | None = None, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    return _run(svc.start_payment, db, me, app_id, (data.method if data else "card"))
+def pay(app_id: str, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
+    return _run(svc.start_payment, db, me, app_id)
 
 
 @router.post("/applications/{app_id}/sync")
@@ -77,23 +74,23 @@ class DecisionIn(BaseModel):
 
 
 @router.get("/admin/whoami")
-def admin_whoami(admin: User = Depends(require_admin)):
+def admin_whoami(admin: User = Depends(require_perm_user("verification.read", allow_app_token=True))):
     return {"is_admin": True}
 
 
 @router.get("/admin/applications")
 def admin_list(status: str | None = None, limit: int = 50, offset: int = 0,
-               db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+               db: Session = Depends(get_db), admin: User = Depends(require_perm_user("verification.read", allow_app_token=True))):
     return svc.admin_list(db, status, limit, offset)
 
 
 @router.get("/admin/applications/{app_id}")
-def admin_detail(app_id: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def admin_detail(app_id: str, db: Session = Depends(get_db), admin: User = Depends(require_perm_user("verification.read", allow_app_token=True))):
     return _run(svc.admin_detail, db, app_id)
 
 
 @router.get("/admin/documents/{doc_id}")
-def admin_document(doc_id: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def admin_document(doc_id: str, db: Session = Depends(get_db), admin: User = Depends(require_perm_user("verification.read", allow_app_token=True))):
     data, mime = _run(svc.admin_document, db, admin.id, doc_id)
     return Response(content=data, media_type=mime, headers={
         "Content-Disposition": 'attachment; filename="document"',
@@ -104,6 +101,7 @@ def admin_document(doc_id: str, db: Session = Depends(get_db), admin: User = Dep
 
 @router.post("/admin/applications/{app_id}/{action}")
 def admin_decide(app_id: str, action: str, body: DecisionIn,
-                 db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+                 db: Session = Depends(get_db),
+                 admin: User = Depends(require_perm_user("verification.decide", fresh=True, allow_app_token=True))):
     # action: approve | reject | request-info | revoke
     return _run(svc.admin_decide, db, admin.id, app_id, action.replace("-", "_"), body.reason)

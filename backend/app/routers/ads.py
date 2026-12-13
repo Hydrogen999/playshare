@@ -3,7 +3,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_current_user
+from app.services.admin_deps import require_perm_user
 from app.models.user import User
 from app.services.ads import claim_rewarded, config_for_user, update_settings
 
@@ -37,7 +38,7 @@ def rewarded_claim(
 @router.post("/admin/update")
 def admin_update(
     data: UpdateIn,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_perm_user("ads.manage", fresh=True)),
     db: Session = Depends(get_db),
 ):
     try:

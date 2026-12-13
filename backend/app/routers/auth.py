@@ -19,6 +19,7 @@ from app.services import emailcodes, ip_log
 from app.services.mailer import email_enabled
 from app.services.ratelimit import guard, hit
 from app.services.token_guard import revoke_all
+from app.services.admin_rbac import admin_password_problem
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -181,6 +182,10 @@ def reset_password(data: ResetIn, request: Request, db: Session = Depends(get_db
     user = db.query(User).filter(User.email == data.email.lower()).first()
     if not user or not emailcodes.check_code(db, data.email, "reset", data.code):
         raise HTTPException(status_code=400, detail="Invalid or expired code")
+    if user.role == "admin":
+        problem = admin_password_problem(data.new_password)       # admins need a stronger password
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
     user.password_hash = hash_password(data.new_password)
     db.commit()
     revoke_all(db, user.id)        # anyone who had this account's old login is signed out

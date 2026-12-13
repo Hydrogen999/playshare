@@ -14,13 +14,14 @@ from sqlalchemy.orm import Session
 
 from app.countries import COUNTRIES
 from app.database import get_db
-from app.deps import require_admin
 from app.models.admin_log import AdminAction, LoginEvent
 from app.models.premium import PremiumSubscription
 from app.models.safety import UserReport
 from app.models.user import Profile, User
 from app.models.verification import VerificationApplication as VApp
 from app.services.admin_stats import clamp_paging, day_series, iso, like_pattern
+from app.services.admin_deps import AdminContext, require_perm
+from app.services.admin_rbac import mask_email
 from app.services.premium import premium_bulk
 from app.ws.dm import dm_hub
 
@@ -46,7 +47,7 @@ def _cname(code: str) -> str:
 
 # --------------------------------------------------------------------- overview
 @router.get("/overview")
-def overview(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def overview(db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("overview.read"))):
     total = db.query(func.count(User.id)).scalar() or 0
     banned = db.query(func.count(User.id)).filter(User.is_banned.is_(True)).scalar() or 0
     premium = (db.query(func.count(func.distinct(PremiumSubscription.user_id)))
@@ -101,12 +102,15 @@ def _last_ips(db: Session, ids: list[str]) -> dict:
 
 @router.get("/users")
 def users(q: str = "", filter: str = "all", page: int = 1, limit: int = 25,
-          db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+          db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("users.read"))):
     page, limit = clamp_paging(page, limit)
+    sensitive = ctx.has("users.read_sensitive")
     qry = db.query(User)
     pat = like_pattern(q)
     if pat:
-        qry = qry.filter(User.username.ilike(pat) | User.email.ilike(pat))
+        # Roles that may not see email addresses must not be able to search by email either
+        # (they could otherwise guess an address letter by letter).
+        qry = qry.filter(User.username.ilike(pat) | User.email.ilike(pat)) if sensitive else qry.filter(User.username.ilike(pat))
     if filter == "banned":
         qry = qry.filter(User.is_banned.is_(True))
     elif filter == "premium":
@@ -125,20 +129,24 @@ def users(q: str = "", filter: str = "all", page: int = 1, limit: int = 25,
     reports = dict(db.query(UserReport.reported_user_id, func.count(UserReport.id))
                    .filter(UserReport.reported_user_id.in_(ids), UserReport.status == "open")
                    .group_by(UserReport.reported_user_id).all()) if ids else {}
-    ip = _last_ips(db, ids)
-    return {"total": total, "page": page, "limit": limit,
-            "users": [_user_row(u, prem, verified, ip, reports) for u in rows]}
+    ip = _last_ips(db, ids) if sensitive else {}
+    out = [_user_row(u, prem, verified, ip, reports) for u in rows]
+    if not sensitive:
+        for r in out:
+            r["email"] = mask_email(r["email"])
+    return {"total": total, "page": page, "limit": limit, "users": out}
 
 
 @router.get("/users/{user_id}")
-def user_detail(user_id: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def user_detail(user_id: str, db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("users.read"))):
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "User not found")
     prem = premium_bulk(db, [u.id])
     verified = {u.id} if db.query(VApp.id).filter(VApp.user_id == u.id, VApp.status == "approved").first() else set()
     reports_open = db.query(func.count(UserReport.id)).filter(UserReport.reported_user_id == u.id, UserReport.status == "open").scalar() or 0
-    row = _user_row(u, prem, verified, _last_ips(db, [u.id]), {u.id: reports_open})
+    sensitive = ctx.has("users.read_sensitive")
+    row = _user_row(u, prem, verified, _last_ips(db, [u.id]) if sensitive else {}, {u.id: reports_open})
     events = (db.query(LoginEvent).filter(LoginEvent.user_id == u.id)
               .order_by(LoginEvent.created_at.desc()).limit(40).all())
     sub = (db.query(PremiumSubscription).filter(PremiumSubscription.user_id == u.id, PremiumSubscription.status == "active")
@@ -155,11 +163,16 @@ def user_detail(user_id: str, db: Session = Depends(get_db), admin: User = Depen
         "reports_filed": db.query(func.count(UserReport.id)).filter(UserReport.reporter_id == u.id).scalar() or 0,
         "distinct_ips": len({e.ip for e in events}),
         "ip_history": [{"ip": e.ip, "forwarded": e.forwarded, "user_agent": e.user_agent, "event": e.event,
-                        "at": iso(e.created_at)} for e in events],
+                        "at": iso(e.created_at)} for e in events] if sensitive else [],
         "reports": [{"id": r.id, "reason": r.reason, "details": r.details, "status": r.status,
                      "target_type": r.target_type, "reporter": names.get(r.reporter_id),
                      "at": iso(r.created_at)} for r in against],
     })
+    if not sensitive:
+        row["email"] = mask_email(row["email"])
+        row["distinct_ips"] = 0
+    if not ctx.has("reports.read"):
+        row["reports"] = []
     return row
 
 
@@ -172,7 +185,8 @@ def _log(db: Session, admin: User, action: str, target: str | None, details: str
 
 
 @router.post("/users/{user_id}/ban")
-async def ban_user(user_id: str, data: BanIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+async def ban_user(user_id: str, data: BanIn, db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("users.ban", fresh=True))):
+    admin = ctx.user
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(404, "User not found")
@@ -192,7 +206,8 @@ async def ban_user(user_id: str, data: BanIn, db: Session = Depends(get_db), adm
 
 
 @router.post("/users/{user_id}/unban")
-def unban_user(user_id: str, data: BanIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def unban_user(user_id: str, data: BanIn, db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("users.ban", fresh=True))):
+    admin = ctx.user
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(404, "User not found")
@@ -204,7 +219,7 @@ def unban_user(user_id: str, data: BanIn, db: Session = Depends(get_db), admin: 
 
 # ---------------------------------------------------------------------- reports
 @router.get("/reported-accounts")
-def reported_accounts(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def reported_accounts(db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("reports.read"))):
     """Accounts with open reports, the most reported first."""
     rows = (db.query(UserReport.reported_user_id, func.count(UserReport.id), func.max(UserReport.created_at))
             .filter(UserReport.reported_user_id.isnot(None), UserReport.status == "open")
@@ -223,7 +238,7 @@ def reported_accounts(db: Session = Depends(get_db), admin: User = Depends(requi
 
 
 @router.get("/actions")
-def admin_actions(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def admin_actions(db: Session = Depends(get_db), ctx: AdminContext = Depends(require_perm("audit.read"))):
     """What administrators did recently (for accountability)."""
     rows = db.query(AdminAction).order_by(AdminAction.created_at.desc()).limit(50).all()
     ids = {x for r in rows for x in (r.admin_id, r.target_id) if x}

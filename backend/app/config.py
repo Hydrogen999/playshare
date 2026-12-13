@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
 
     ADMIN_USERNAMES: str = ""
+    # The Flutter app has its own admin screen for verification requests that signs in with a normal
+    # account. True keeps it working (limited to verification only). Set False once you only use /admin.
+    ADMIN_APP_TOKEN_ACCESS: bool = True
     ENABLE_DOCS: bool = False            # the /docs API explorer: off on real servers unless you set ENABLE_DOCS=true
 
     # Paystack (Nigeria — NGN)

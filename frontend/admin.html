@@ -115,6 +115,14 @@ tbody tr{cursor:pointer;transition:background .12s} tbody tr:hover{background:rg
 .toast.bad{border-color:var(--red)} .toast.ok{border-color:var(--green)}
 svg text{fill:var(--muted);font-size:10px}
 
+.secret{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:17px;letter-spacing:2px;padding:14px;border-radius:13px;background:rgba(0,0,0,.35);border:1px dashed var(--line);text-align:center;word-break:break-all;user-select:all}
+.steps{margin:10px 0 4px;padding-left:18px;color:var(--muted);font-size:13px} .steps li{margin:6px 0}
+.codes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.codes div{font-family:ui-monospace,Menlo,Consolas,monospace;padding:9px;border-radius:10px;background:rgba(0,0,0,.35);text-align:center;font-size:15px}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:55;width:min(420px,92vw);padding:26px;border-radius:22px;background:linear-gradient(180deg,#0f1a4a,#080e2c);border:1px solid var(--line);box-shadow:0 30px 90px rgba(0,0,0,.6)}
+.modal h3{margin:0 0 6px;font-size:18px}
+.sel{width:auto;padding:7px 10px;border-radius:10px}
+.b-fail{background:rgba(251,113,133,.18);color:var(--red)} .b-info{background:rgba(59,130,246,.2);color:#93c5fd}
 @media (max-width:980px){
   #app{grid-template-columns:1fr} aside{position:fixed;z-index:30;width:250px;transform:translateX(-100%);transition:.2s} aside.open{transform:none}
   .burger{display:inline-block} .two,.three{grid-template-columns:1fr} main{padding:18px 14px 50px}
@@ -127,10 +135,18 @@ svg text{fill:var(--muted);font-size:10px}
 <section id="login">
   <form class="login-card" id="loginForm" autocomplete="on">
     <div class="brand"><div class="logo">Z</div><span>Zuno Admin</span></div>
-    <h2>Welcome back</h2>
-    <p>Sign in with your administrator account.</p>
-    <label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
-    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+    <h2 id="loginTitle">Welcome back</h2>
+    <p id="loginHint">Sign in with your administrator account.</p>
+    <div id="stepCreds">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
+      <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+    </div>
+    <div id="stepCode" class="hidden">
+      <label for="otp">6-digit code from your authenticator app</label>
+      <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" placeholder="123456">
+      <div class="muted" style="font-size:12px;margin-top:8px">Lost your phone? Type one of your recovery codes instead.</div>
+    </div>
+    <div id="stepEnroll" class="hidden"></div>
     <div class="err" id="loginErr"></div>
     <button class="btn" id="loginBtn" style="width:100%;margin-top:6px">Sign in</button>
   </form>
@@ -149,10 +165,12 @@ svg text{fill:var(--muted);font-size:10px}
       <h1 id="title">Overview</h1><div class="sp"></div>
       <div class="who"><span class="crown">ADMIN</span><b id="whoName"></b><button class="btn ghost sm" id="logout">Sign out</button></div>
     </div>
+    <div id="banner"></div>
     <div id="view"></div>
   </main>
 </div>
 <div id="layer"></div>
+<div id="stepLayer"></div>
 <div id="toast" class="toast hidden"></div>
 
 <script>
@@ -184,8 +202,11 @@ function toast(msg, kind) {
 }
 
 /* ============ API ============ */
-const KEY = "zuno_admin_token";
+const KEY = "zuno_admin_token", ME_KEY = "zuno_admin_me";
 let token = sessionStorage.getItem(KEY) || "";
+let me = null;
+try { me = JSON.parse(sessionStorage.getItem(ME_KEY) || "null"); } catch (_) {}
+const can = (perm) => !!(me && Array.isArray(me.perms) && me.perms.includes(perm));   // only hides buttons; the server decides
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 async function api(path, opts = {}) {
   const res = await fetch("/api/v1" + path, {
@@ -193,13 +214,15 @@ async function api(path, opts = {}) {
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401) { signOut(); throw new ApiError(401, "Session ended. Please sign in again."); }
   let data = null;
   try { data = await res.json(); } catch (_) {}
-  if (!res.ok) {
-    const d = data && data.detail;
-    throw new ApiError(res.status, typeof d === "string" ? d : "Something went wrong (" + res.status + ")");
+  const detail = data && typeof data.detail === "string" ? data.detail : "";
+  if (res.status === 401) { const m = detail || "Session ended. Please sign in again."; signOut(m); throw new ApiError(401, m); }
+  if (res.status === 403 && detail === "mfa_required" && !opts._retry) {      // sensitive action: ask for a fresh 2FA code, then retry once
+    await askStepUp();
+    return api(path, Object.assign({}, opts, { _retry: true }));
   }
+  if (!res.ok) throw new ApiError(res.status, detail || "Something went wrong (" + res.status + ")");
   return data;
 }
 async function openDocument(docId) {          // documents need the login header, so fetch them as a file
@@ -300,7 +323,7 @@ function drawerUser(u) {
     <dt>Bio</dt><dd>${esc(u.bio || "-")}</dd>
     <dt>User id</dt><dd class="mono" style="font-size:11.5px">${esc(u.id)}</dd>
   </dl>
-  ${u.role === "admin" ? "" : u.is_banned
+  ${u.role === "admin" || !can("users.ban") ? "" : u.is_banned
     ? `<div class="row"><button class="btn good" data-unban="${esc(u.id)}">Unban this account</button></div>`
     : `<label for="banReason">Reason (kept in the activity log)</label><input id="banReason" type="text" maxlength="200" placeholder="Why are you banning this account?"><div class="row" style="margin-top:12px"><button class="btn bad" data-ban="${esc(u.id)}">Ban this account</button></div>`}
   <div class="sec"><h3>IP address history</h3><div class="list">${ips}</div></div>
@@ -319,8 +342,8 @@ function drawerApp(a) {
   const docs = a.documents.length ? a.documents.map((d) => `<div class="it row"><span>\u{1F4C4} ${esc(d.name)} <span class="muted">(${Math.round(d.size / 1024)} KB)</span></span><button class="btn ghost sm" data-doc="${esc(d.id)}">Open</button></div>`).join("") : '<div class="muted">No documents.</div>';
   const links = (a.social_links || []).map((l) => `<div class="mono" style="word-break:break-all">${esc(typeof l === "string" ? l : JSON.stringify(l))}</div>`).join("") || "-";
   const hist = (a.reviews || []).map((r) => `<div class="it"><b>${esc(r.decision)}</b> <span class="muted">${esc(when(r.at))}</span>${r.reason ? "<div>" + esc(r.reason) + "</div>" : ""}</div>`).join("") || '<div class="muted">No decisions yet.</div>';
-  const can = (s) => (s === "under_review" ? ["approve", "reject", "request-info"] : s === "approved" ? ["revoke"] : s === "more_info_required" ? ["reject"] : []);
-  const acts = can(a.status).map((x) => ({ approve: '<button class="btn good" data-act="approve">Approve</button>', reject: '<button class="btn bad" data-act="reject">Reject</button>',
+  const can2 = (s) => (s === "under_review" ? ["approve", "reject", "request-info"] : s === "approved" ? ["revoke"] : s === "more_info_required" ? ["reject"] : []);
+  const acts = (!can("verification.decide") ? [] : can2(a.status)).map((x) => ({ approve: '<button class="btn good" data-act="approve">Approve</button>', reject: '<button class="btn bad" data-act="reject">Reject</button>',
     "request-info": '<button class="btn warn" data-act="request-info">Ask for more info</button>', revoke: '<button class="btn bad" data-act="revoke">Remove badge</button>' }[x])).join("");
   return `<button class="x" data-close="1" aria-label="Close">\u00d7</button><h2>${esc(a.full_name)}</h2><div class="muted">@${esc(a.username)} · ${esc(a.category)}</div>
   <div style="margin-top:10px">${vbadge(a.status)} ${a.payment_status === "paid" ? '<span class="badge b-ok">FEE PAID</span>' : '<span class="badge b-warn">FEE ' + esc((a.payment_status || "NOT PAID").toUpperCase()) + "</span>"}</div>
@@ -336,7 +359,7 @@ function viewReports(accounts, reports) {
     : `<tr><td colspan="5" class="empty">No accounts are being reported.</td></tr>`;
   const rep = reports.length ? reports.map((r) => `<div class="card" style="margin-bottom:12px"><div class="row"><span class="badge b-warn">${esc(String(r.target_type).toUpperCase())}</span><b>${esc(r.reason)}</b><span class="muted">${esc(r.reporter || "?")} reported ${esc(r.reported || "a deleted account")} · ${esc(ago(r.created_at))}</span></div>
       ${r.details ? '<div style="margin:8px 0" class="muted">' + esc(r.details) + "</div>" : ""}
-      <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-rres="dismiss" data-id="${esc(r.id)}">Dismiss</button><button class="btn warn sm" data-rres="actioned" data-id="${esc(r.id)}">Mark as handled</button>${r.reported_user_id ? `<button class="btn bad sm" data-rres="ban" data-id="${esc(r.id)}">Ban the account</button>` : ""}</div></div>`).join("")
+      <div class="row" style="margin-top:10px">${can("reports.resolve") ? `<button class="btn ghost sm" data-rres="dismiss" data-id="${esc(r.id)}">Dismiss</button><button class="btn warn sm" data-rres="actioned" data-id="${esc(r.id)}">Mark as handled</button>` : ""}${r.reported_user_id && can("users.ban") ? `<button class="btn bad sm" data-rres="ban" data-id="${esc(r.id)}">Ban the account</button>` : ""}</div></div>`).join("")
     : '<div class="card empty">No open reports. All clear.</div>';
   return `<div class="card" style="margin-bottom:16px"><h3>Most reported accounts</h3></div><div class="tablewrap"><table><thead><tr><th>Account</th><th>Country</th><th>Reports</th><th>Status</th><th>Latest</th></tr></thead><tbody>${acc}</tbody></table></div>
   <h3 style="margin:26px 0 14px">Open reports</h3>${rep}`;
@@ -345,15 +368,64 @@ function viewActivity(rows) {
   return `<div class="card"><div class="list">${rows.length ? rows.map((r) => `<div class="it"><span class="badge ${r.action === "ban" ? "b-ban" : "b-ok"}">${esc(r.action.toUpperCase())}</span> <b>${esc(r.admin)}</b> → ${esc(r.target || "-")} <span class="muted">${esc(when(r.at))}</span>${r.details ? '<div class="muted" style="font-size:12.5px">' + esc(r.details) + "</div>" : ""}</div>`).join("") : '<div class="muted">Nothing yet.</div>'}</div></div>`;
 }
 
+const EV = { login_ok: ["b-ok", "Signed in"], login_fail: ["b-fail", "Failed sign-in"], mfa_fail: ["b-fail", "Wrong 2FA code"], locked: ["b-fail", "Locked out"],
+  new_ip_login: ["b-warn", "New address"], recovery_used: ["b-warn", "Recovery code used"], forbidden: ["b-fail", "Blocked action"], step_up_ok: ["b-info", "Confirmed with 2FA"],
+  mfa_enrolled: ["b-ok", "2FA set up"], mfa_reset: ["b-warn", "2FA reset"], role_changed: ["b-info", "Role changed"], admin_added: ["b-info", "Admin added"], admin_removed: ["b-warn", "Admin removed"] };
+function viewSecurity(rows) {
+  const chips = ["", "login_fail", "mfa_fail", "locked", "new_ip_login", "forbidden"].map((k) => `<button class="chip ${k === secKind ? "on" : ""}" data-seckind="${k}">${k ? esc((EV[k] || [0, k])[1]) : "All"}</button>`).join("");
+  const body = rows.length ? rows.map((r) => { const e = EV[r.kind] || ["b-free", r.kind];
+    return `<tr style="cursor:default"><td class="muted">${esc(when(r.at))}</td><td><span class="badge ${e[0]}">${esc(e[1])}</span></td><td>${esc(r.email || "-")}</td><td class="mono">${esc(r.ip || "-")}</td><td>${esc(r.detail || "")}<div class="muted" style="font-size:11.5px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.user_agent || "")}</div></td></tr>`; }).join("")
+    : `<tr><td colspan="5" class="empty">Nothing recorded.</td></tr>`;
+  return `<div class="tools"><div class="chips">${chips}</div></div><div class="tablewrap"><table><thead><tr><th>When</th><th>Event</th><th>Email</th><th>IP address</th><th>Details</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function viewSessions(rows, showAll) {
+  const list = rows.length ? rows.map((s) => `<div class="card" style="margin-bottom:12px"><div class="row"><b>${esc(s.user)}</b>${s.current ? '<span class="badge b-ok">THIS SESSION</span>' : ""}<span class="mono muted">${esc(s.ip)}</span><span class="sp" style="flex:1"></span>
+      ${s.current ? "" : `<button class="btn bad sm" data-revoke="${esc(s.id)}">End session</button>`}</div>
+      <div class="muted" style="font-size:12.5px;margin-top:6px">Started ${esc(when(s.created_at))} · last active ${esc(ago(s.last_seen_at))}<br>${esc(s.user_agent)}</div></div>`).join("") : '<div class="card empty">No active sessions.</div>';
+  return `<div class="tools">${can("sessions.manage_all") ? `<div class="chips"><button class="chip ${showAll ? "" : "on"}" data-allsessions="0">Mine</button><button class="chip ${showAll ? "on" : ""}" data-allsessions="1">All admins</button></div>` : ""}</div>${list}`;
+}
+function viewTeam(d) {
+  const roleSel = (cur, id) => `<select class="sel" data-setrole="${esc(id)}">${d.roles.map((r) => `<option value="${esc(r.key)}" ${r.key === cur ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select>`;
+  const rows = d.admins.map((a) => `<tr style="cursor:default"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div><div class="un">${esc(a.username)}${a.is_you ? ' <span class="badge b-info">YOU</span>' : ""}</div><div class="em">${esc(a.email)}</div></div></div></td>
+    <td>${roleSel(a.role, a.id)}</td><td>${a.mfa_enabled ? '<span class="badge b-ok">2FA ON</span>' : '<span class="badge b-warn">2FA NOT SET UP</span>'}</td><td class="muted">${esc(ago(a.last_login))}</td>
+    <td>${a.mfa_enabled ? `<button class="btn ghost sm" data-resetmfa="${esc(a.id)}">Reset 2FA</button> ` : ""}${a.is_you ? "" : `<button class="btn bad sm" data-removeadmin="${esc(a.id)}">Remove</button>`}</td></tr>`).join("");
+  return `<div class="tablewrap"><table><thead><tr><th>Admin</th><th>Role</th><th>Two-factor</th><th>Last sign-in</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <div class="card" style="margin-top:16px"><h3>Add an admin</h3><div class="row"><input id="newAdmin" type="text" placeholder="Username of an existing account" style="max-width:320px">
+    <select class="sel" id="newRole">${d.roles.filter((r) => r.key !== "super_admin").map((r) => `<option value="${esc(r.key)}">${esc(r.label)}</option>`).join("")}</select><button class="btn" data-addadmin="1">Add</button></div>
+    <div class="muted" style="margin-top:10px;font-size:12.5px">Roles: Administrator (everything except team and coins), Moderator (reports and bans, no private data), Support (read only, no private data), Analyst (totals only). The new admin sets up two-factor at their first sign-in.</div></div>`;
+}
+function enrollPanel(e) {
+  const spaced = esc(String(e.secret).replace(/(.{4})/g, "$1 ").trim());
+  const link = String(e.otpauth_uri || "").startsWith("otpauth://") ? `<a href="${esc(e.otpauth_uri)}" style="color:var(--cyan)">Open in my authenticator app</a>` : "";
+  return `<ol class="steps"><li>Install an authenticator app (Google Authenticator, Microsoft Authenticator, Authy or 1Password).</li><li>Add a new account and choose <b>Enter a setup key</b>. Type the key below.</li><li>Type the 6-digit code the app shows, then press <b>Turn on two-factor</b>.</li></ol>
+  <div class="secret">${spaced}</div><div style="margin:8px 0 0;text-align:center;font-size:12.5px">${link}</div>
+  <label for="otp2">6-digit code</label><input id="otp2" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456">`;
+}
+function codesPanel(codes) {
+  return `<p class="muted" style="font-size:13px">Two-factor is on. These <b>recovery codes</b> are shown only once. Each works one time if you lose your phone. Save them somewhere safe (a password manager).</p>
+  <div class="codes">${codes.map((c) => `<div>${esc(c)}</div>`).join("")}</div><div class="row"><button type="button" class="btn ghost sm" data-downloadcodes="1">Download as a file</button></div>`;
+}
+function stepModal(msg) {
+  return `<div class="veil" style="z-index:54"></div><div class="modal" role="dialog" aria-modal="true"><h3>Confirm with your 2FA code</h3>
+  <p class="muted" style="margin:0 0 6px;font-size:13px">This is a sensitive action. Enter the newest 6-digit code from your authenticator app.</p>
+  <input id="stepCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" placeholder="123456"><div class="err" id="stepErr">${esc(msg || "")}</div>
+  <div class="row" style="margin-top:12px"><button class="btn" data-stepok="1">Confirm</button><button class="btn ghost" data-stepcancel="1">Cancel</button></div></div>`;
+}
+
 /* ============ app logic ============ */
-const PAGES = [["overview", "Overview", "\u{1F4CA}"], ["users", "Users", "\u{1F465}"], ["verification", "Verification", "\u2705"], ["reports", "Reports", "\u{1F6A9}"], ["banned", "Banned", "\u{1F6AB}"], ["activity", "Activity log", "\u{1F4DC}"]];
-let page = "overview", pill = {}, usersState = { q: "", filter: "all", page: 1 }, vStatus = "under_review";
+const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users", "Users", "\u{1F465}", "users.read"], ["verification", "Verification", "\u2705", "verification.read"],
+  ["reports", "Reports", "\u{1F6A9}", "reports.read"], ["banned", "Banned", "\u{1F6AB}", "users.read"], ["activity", "Activity log", "\u{1F4DC}", "audit.read"],
+  ["security", "Security log", "\u{1F6E1}", "security.read"], ["sessions", "Sessions", "\u{1F4BB}", "sessions.own"], ["team", "Team and roles", "\u{1F451}", "admins.manage"]];
+let page = "overview", pill = {}, usersState = { q: "", filter: "all", page: 1 }, vStatus = "under_review", secKind = "", showAllSessions = false;
+const allowedPages = () => PAGES.filter((p) => can(p[3]));
 
 function buildNav() {
-  $("nav").innerHTML = PAGES.map(([k, l, i]) => `<button data-page="${k}" class="${k === page ? "on" : ""}"><span class="ico">${i}</span>${l}${pill[k] ? `<span class="pill">${pill[k]}</span>` : ""}</button>`).join("");
+  $("nav").innerHTML = allowedPages().map(([k, l, i]) => `<button data-page="${k}" class="${k === page ? "on" : ""}"><span class="ico">${i}</span>${l}${pill[k] ? `<span class="pill">${pill[k]}</span>` : ""}</button>`).join("");
 }
 function loading() { $("view").innerHTML = '<div class="empty">Loading...</div>'; }
 async function show(p) {
+  const meta = PAGES.find((x) => x[0] === p);
+  if (!meta || !can(meta[3])) { const first = allowedPages()[0]; if (!first) return; p = first[0]; }
   page = p; $("title").textContent = PAGES.find((x) => x[0] === p)[1]; buildNav(); $("side").classList.remove("open"); loading();
   try {
     if (p === "overview") {
@@ -370,6 +442,12 @@ async function show(p) {
       $("view").innerHTML = viewReports(a, r);
     } else if (p === "activity") {
       $("view").innerHTML = viewActivity(await api("/admin/actions"));
+    } else if (p === "security") {
+      $("view").innerHTML = viewSecurity(await api("/admin/security/events?limit=150" + (secKind ? "&kind=" + encodeURIComponent(secKind) : "")));
+    } else if (p === "sessions") {
+      $("view").innerHTML = viewSessions(await api("/admin/auth/sessions" + (showAllSessions ? "?all=true" : "")), showAllSessions);
+    } else if (p === "team") {
+      $("view").innerHTML = viewTeam(await api("/admin/team"));
     }
   } catch (e) { if (e.status !== 401) $("view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
 }
@@ -394,11 +472,38 @@ async function openApp(id) {
   try { currentApp = await api("/verification/admin/applications/" + encodeURIComponent(id)); openDrawer(drawerApp(currentApp)); } catch (e) { toast(e.message, "bad"); }
 }
 
+let stepPending = null, pendingSession = null, pendingCodes = [];
+function askStepUp() {
+  return new Promise((resolve, reject) => {
+    stepPending = { resolve, reject };
+    $("stepLayer").innerHTML = stepModal("");
+    setTimeout(() => { const i = $("stepCodeInput"); if (i) i.focus(); }, 30);
+  });
+}
+async function submitStepUp() {
+  const code = ($("stepCodeInput") || {}).value || "";
+  try {
+    const res = await fetch("/api/v1/admin/auth/step-up", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ code }) });
+    const d = await res.json().catch(() => ({}));
+    const detail = typeof d.detail === "string" ? d.detail : "";
+    if (res.status === 401 && !/code/i.test(detail)) { cancelStepUp(); return signOut(detail || "Session ended. Please sign in again."); }
+    if (!res.ok) { const e = $("stepErr"); if (e) e.textContent = detail || "That code is not right."; return; }
+    $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.resolve();
+  } catch (_) { const e = $("stepErr"); if (e) e.textContent = "Could not reach the server."; }
+}
+function cancelStepUp() { $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.reject(new ApiError(0, "Cancelled.")); }
+
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres]");
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes]");
   if (!t) return;
   const d = t.dataset;
   try {
+    if (d.stepok) return submitStepUp();
+    if (d.stepcancel) return cancelStepUp();
+    if (d.downloadcodes) {
+      const blob = new Blob(["Zuno Admin recovery codes\n\n" + pendingCodes.join("\n") + "\n\nEach code works once. Keep them private."], { type: "text/plain" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "zuno-admin-recovery-codes.txt"; a.click(); return;
+    }
     if (d.page || d.go) return show(d.page || d.go);
     if (d.close) return closeLayer();
     if (d.user) return openUser(d.user);
@@ -406,6 +511,8 @@ document.addEventListener("click", async (ev) => {
     if (d.filter) { usersState = { q: usersState.q, filter: d.filter, page: 1 }; return renderUsers(true); }
     if (d.pg) { usersState.page = Math.max(1, usersState.page + Number(d.pg)); return renderUsers(page === "users"); }
     if (d.vstatus) { vStatus = d.vstatus; return show("verification"); }
+    if (d.seckind !== undefined) { secKind = d.seckind; return show("security"); }
+    if (d.allsessions !== undefined) { showAllSessions = d.allsessions === "1"; return show("sessions"); }
     if (d.doc) return await openDocument(d.doc);
     if (d.ban) {
       if (!confirm("Ban this account? They will be logged out and cannot sign in.")) return;
@@ -427,9 +534,41 @@ document.addEventListener("click", async (ev) => {
       await api("/safety/admin/reports/" + encodeURIComponent(d.id) + "/resolve", { method: "POST", body: { action: d.rres } });
       toast("Report updated", "ok"); return show("reports");
     }
-  } catch (e) { toast(e.message, "bad"); }
+    if (d.revoke) {
+      if (!confirm("End this session? That admin is signed out immediately.")) return;
+      await api("/admin/auth/sessions/" + encodeURIComponent(d.revoke) + "/revoke", { method: "POST" });
+      toast("Session ended", "ok"); return show("sessions");
+    }
+    if (d.resetmfa) {
+      if (!confirm("Reset two-factor for this admin? They will set it up again at their next sign-in and all their sessions end.")) return;
+      await api("/admin/team/" + encodeURIComponent(d.resetmfa) + "/reset-mfa", { method: "POST" });
+      toast("Two-factor reset", "ok"); return show("team");
+    }
+    if (d.removeadmin) {
+      if (!confirm("Remove this admin? They keep their normal account but lose all admin rights.")) return;
+      await api("/admin/team/" + encodeURIComponent(d.removeadmin) + "/remove", { method: "POST" });
+      toast("Admin removed", "ok"); return show("team");
+    }
+    if (d.addadmin) {
+      const u = ($("newAdmin") || {}).value || "";
+      if (!u.trim()) return toast("Type the username first.", "bad");
+      await api("/admin/team/add", { method: "POST", body: { username: u.trim(), role: ($("newRole") || {}).value } });
+      toast("Admin added", "ok"); return show("team");
+    }
+  } catch (e) { if (e.status !== 0) toast(e.message, "bad"); }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLayer(); });
+document.addEventListener("change", async (e) => {
+  const el = e.target;
+  if (el && el.dataset && el.dataset.setrole) {
+    try { await api("/admin/team/" + encodeURIComponent(el.dataset.setrole) + "/role", { method: "POST", body: { role: el.value } }); toast("Role updated", "ok"); }
+    catch (err) { if (err.status !== 0) toast(err.message, "bad"); }
+    show("team");
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { if (stepPending) cancelStepUp(); else closeLayer(); }
+  if (e.key === "Enter" && e.target && e.target.id === "stepCodeInput") { e.preventDefault(); submitStepUp(); }
+});
 document.addEventListener("input", (e) => {
   if (e.target && e.target.id === "q") {
     clearTimeout(window._qt);
@@ -438,32 +577,83 @@ document.addEventListener("input", (e) => {
 });
 
 /* ============ login / logout ============ */
-function signOut() {
-  token = ""; sessionStorage.removeItem(KEY);
-  $("app").classList.add("hidden"); $("login").classList.remove("hidden"); closeLayer();
+let loginStep = "creds", ticket = "", idleT = null;
+const STEP_TEXT = {
+  creds: ["Welcome back", "Sign in with your administrator account.", "Sign in"],
+  code: ["Two-factor check", "Open your authenticator app and enter the newest code.", "Verify"],
+  enroll: ["Set up two-factor", "Admin accounts must use two-factor sign-in.", "Turn on two-factor"],
+  codes: ["Save your recovery codes", "You will not see these again.", "I saved them, continue"],
+};
+function setStep(step) {
+  loginStep = step;
+  $("stepCreds").classList.toggle("hidden", step !== "creds");
+  $("stepCode").classList.toggle("hidden", step !== "code");
+  $("stepEnroll").classList.toggle("hidden", step !== "enroll" && step !== "codes");
+  const s = STEP_TEXT[step];
+  $("loginTitle").textContent = s[0]; $("loginHint").textContent = s[1]; $("loginBtn").textContent = s[2]; $("loginErr").textContent = "";
+  if (step === "code") setTimeout(() => $("otp").focus(), 30);
 }
-async function enter(name) {
-  $("login").classList.add("hidden"); $("app").classList.remove("hidden"); $("whoName").textContent = name || "";
-  show("overview");
+async function postJson(path, body) {
+  const r = await fetch("/api/v1" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data: d };
+}
+const failText = (r, fallback) => (r.data && typeof r.data.detail === "string" ? r.data.detail : fallback);
+function bumpIdle() {
+  if (!token) return;
+  clearTimeout(idleT);
+  idleT = setTimeout(() => signOut("Signed out after 30 minutes of inactivity."), 30 * 60 * 1000);   // the server enforces this too
+}
+["click", "keydown", "mousemove", "touchstart"].forEach((ev) => document.addEventListener(ev, bumpIdle, { passive: true }));
+function signOut(msg) {
+  token = ""; me = null; clearTimeout(idleT);
+  sessionStorage.removeItem(KEY); sessionStorage.removeItem(ME_KEY);
+  $("app").classList.add("hidden"); $("login").classList.remove("hidden"); closeLayer(); $("stepLayer").innerHTML = "";
+  setStep("creds"); $("loginErr").textContent = msg || "";
+}
+function startSession(d) {
+  token = d.token; me = { username: d.username, role: d.role, role_label: d.role_label, perms: d.perms, pw_warn: d.password_warning || "" };
+  sessionStorage.setItem(KEY, token); sessionStorage.setItem(ME_KEY, JSON.stringify(me));
+  $("pw").value = ""; $("otp").value = ""; enter();
+}
+function enter() {
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("whoName").textContent = me.username + " \u00b7 " + me.role_label;
+  $("banner").innerHTML = me.pw_warn ? `<div class="card" style="border-color:var(--amber);margin-bottom:16px">\u26A0\uFE0F <b>Your admin password is weak.</b> ${esc(me.pw_warn)} Use "Forgot password" in the app to set a stronger one.</div>` : "";
+  bumpIdle(); const first = allowedPages()[0]; buildNav(); show(first ? first[0] : "overview");
 }
 $("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault(); $("loginErr").textContent = ""; $("loginBtn").disabled = true;
   try {
-    const r = await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: $("em").value.trim(), password: $("pw").value }) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Could not sign in.");
-    token = d.access_token;
-    const who = await fetch("/api/v1/verification/admin/whoami", { headers: { Authorization: "Bearer " + token } });
-    if (!who.ok) { token = ""; throw new Error("This account is not an administrator."); }
-    sessionStorage.setItem(KEY, token); $("pw").value = "";
-    const me = await api("/auth/me"); enter(me.username);
+    if (loginStep === "creds" || loginStep === "code") {
+      const r = await postJson("/admin/auth/login", { email: $("em").value.trim(), password: $("pw").value, code: loginStep === "code" ? $("otp").value : null });
+      if (!r.ok) throw new Error(failText(r, "Could not sign in."));
+      const d = r.data;
+      if (d.status === "ok") return startSession(d);
+      if (d.status === "mfa_required") return setStep("code");
+      if (d.status === "enroll_required") {
+        ticket = d.ticket;
+        const s = await postJson("/admin/auth/enroll/start", { ticket });
+        if (!s.ok) throw new Error(failText(s, "Could not start the setup."));
+        $("stepEnroll").innerHTML = enrollPanel(s.data); return setStep("enroll");
+      }
+      throw new Error("Unexpected answer from the server.");
+    }
+    if (loginStep === "enroll") {
+      const r = await postJson("/admin/auth/enroll/finish", { ticket, code: ($("otp2") || {}).value || "" });
+      if (!r.ok) throw new Error(failText(r, "That code is not right."));
+      pendingSession = r.data; pendingCodes = r.data.recovery_codes || []; delete pendingSession.recovery_codes;
+      $("stepEnroll").innerHTML = codesPanel(pendingCodes); return setStep("codes");
+    }
+    if (loginStep === "codes") { const d = pendingSession; pendingSession = null; $("stepEnroll").innerHTML = ""; setStep("creds"); return startSession(d); }
   } catch (err) { $("loginErr").textContent = err.message; } finally { $("loginBtn").disabled = false; }
 });
-$("logout").addEventListener("click", signOut);
+$("logout").addEventListener("click", async () => { try { await api("/admin/auth/logout", { method: "POST" }); } catch (_) {} signOut("Signed out."); });
 $("burger").addEventListener("click", () => $("side").classList.toggle("open"));
 (async function boot() {
-  if (!token) return;
-  try { await api("/verification/admin/whoami"); const me = await api("/auth/me"); enter(me.username); } catch (_) { signOut(); }
+  if (!token || !me) return;
+  try { const m = await api("/admin/auth/me"); me = { username: m.username, role: m.role, role_label: m.role_label, perms: m.perms, pw_warn: (me && me.pw_warn) || "" }; sessionStorage.setItem(ME_KEY, JSON.stringify(me)); enter(); }
+  catch (_) { signOut(""); }
 })();
 </script>
 </body>

@@ -3,7 +3,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_current_user
+from app.services.admin_deps import require_perm_user
 from app.models.token import LedgerEntry, LedgerTransaction
 from app.models.user import User
 from app.services.ledger import get_balance, grant_tokens
@@ -66,7 +67,7 @@ def my_ledger(
 @router.post("/dev/grant", response_model=BalanceOut)
 def dev_grant(
     data: GrantIn,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_perm_user("coins.grant", fresh=True)),
     db: Session = Depends(get_db),
 ):
     """ADMIN ONLY. Grants tokens to a user (or to the admin themselves)."""
@@ -79,5 +80,7 @@ def dev_grant(
         raise HTTPException(status_code=404, detail="Target user not found")
 
     grant_tokens(db, target_id, data.amount, reason=f"admin_grant_by_{admin.username}")
+    from app.models.admin_log import AdminAction               # every coin grant is recorded
+    db.add(AdminAction(admin_id=admin.id, action="coin_grant", target_id=target_id, details=f"{data.amount} coins"))
     db.commit()
     return BalanceOut(balance=get_balance(db, target_id))

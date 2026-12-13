@@ -7,7 +7,8 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_current_user
+from app.services.admin_deps import AdminContext, require_perm, require_perm_user
 from app.models.push import DeviceToken, PushSettings
 from app.models.safety import (
     EmailCode, MediaFile, UserBlock, UserPhoto, UserReport, UserSafety,
@@ -78,7 +79,7 @@ class ReportIn(BaseModel):
 @router.post("/report")
 def report(data: ReportIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     guard(request, "report", 20, 24 * 3600, me.id)
-    if data.target_type not in ("user", "message", "status", "post", "reel", "ad"):
+    if data.target_type not in ("user", "message", "status", "post", "reel"):
         raise HTTPException(400, "Unknown report type.")
     reason = data.reason.strip().lower().replace(" ", "_")[:40]
     if reason not in REASONS:
@@ -99,15 +100,6 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
         if not (in_dm or in_group):          # you can only report what you could see
             raise HTTPException(404, "Message not found.")
         reported = m.sender_id
-    elif data.target_type == "ad":
-        from app.models.promo import AdCampaign
-        ad = db.get(AdCampaign, data.target_id)
-        if not ad:
-            raise HTTPException(404, "Ad not found.")
-        reported = ad.advertiser_id
-        n = db.query(UserReport).filter(UserReport.target_type == "ad", UserReport.target_id == ad.id, UserReport.status == "open").count()
-        if n >= 4:                      # this report is the 5th: pause the ad until an admin looks at it
-            ad.paused = True
     elif data.target_type == "reel":
         from app.models.reels import Reel
         rl = db.get(Reel, data.target_id)
@@ -138,7 +130,7 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
 
 
 @router.get("/admin/reports")
-def admin_reports(status: str = "open", limit: int = 50, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+def admin_reports(status: str = "open", limit: int = 50, admin: User = Depends(require_perm_user("reports.read")), db: Session = Depends(get_db)):
     rows = db.query(UserReport).filter(UserReport.status == status).order_by(UserReport.created_at.desc()).limit(min(limit, 200)).all()
     names = {u.id: u.username for u in db.query(User).filter(User.id.in_({x for r in rows for x in (r.reporter_id, r.reported_user_id) if x})).all()} if rows else {}
     return [{"id": r.id, "target_type": r.target_type, "target_id": r.target_id, "reason": r.reason, "details": r.details,
@@ -151,7 +143,12 @@ class ResolveIn(BaseModel):
 
 
 @router.post("/admin/reports/{report_id}/resolve")
-def admin_resolve(report_id: str, data: ResolveIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+def admin_resolve(report_id: str, data: ResolveIn, ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+    admin = ctx.user
+    if data.action == "ban":
+        if not ctx.has("users.ban"):
+            raise HTTPException(403, "You don't have permission to do that.")
+        ctx.require_fresh()                      # banning needs a recent 2FA code
     r = db.get(UserReport, report_id)
     if not r:
         raise HTTPException(404, "Report not found.")
@@ -161,6 +158,8 @@ def admin_resolve(report_id: str, data: ResolveIn, admin: User = Depends(require
         target = db.get(User, r.reported_user_id)
         if target and target.role != "admin":
             target.is_banned = True
+            from app.models.admin_log import AdminAction          # keep a record of every ban
+            db.add(AdminAction(admin_id=admin.id, action="ban", target_id=target.id, details=f"via report {report_id[:8]}"))
     r.status = "dismissed" if data.action == "dismiss" else "actioned"
     r.reviewed_by, r.reviewed_at = admin.id, datetime.now(timezone.utc)
     db.commit()

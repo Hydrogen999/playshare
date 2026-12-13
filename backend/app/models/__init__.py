@@ -3,6 +3,7 @@ from app.models.ads import AdSettings, RewardedAdView  # noqa: F401
 from app.models.calls import CallLog  # noqa: F401
 from app.models.admin_log import AdminAction, LoginEvent  # noqa: F401
 from app.models.security_state import UserSecurity  # noqa: F401
+from app.models.admin_security import AdminMfa, AdminRole, AdminSession, SecurityEvent  # noqa: F401
 from app.models.battlepass import BattlePassPurchase, Season, SeasonProgress  # noqa: F401
 from app.models.cosmetic import UserCosmetic  # noqa: F401
 from app.models.daily import DailyReward  # noqa: F401
