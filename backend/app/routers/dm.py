@@ -10,6 +10,7 @@ from app.models.social import DirectMessage, Notification, Friendship
 from app.models.user import User
 from app.schemas.social import ConversationOut, DMOut, SendDMIn
 from app.services.media import BadMedia, MAX_ANY, save_media
+from app.services import reel_streaks
 from app.services.premium import premium_bulk
 from app.services.safety import blocked_ids, check_interaction
 from app.services.userextra import extras
@@ -19,54 +20,11 @@ router = APIRouter(prefix="/api/v1/dm", tags=["dm"])
 def _is_premium(db: Session, user_id: str) -> bool:
     return premium_bulk(db, [user_id]).get(user_id, False)
 
-def _update_streak(db: Session, me_id: str, other_id: str):
-    f = db.query(Friendship).filter(
-        or_(
-            and_(Friendship.requester_id == me_id, Friendship.addressee_id == other_id),
-            and_(Friendship.requester_id == other_id, Friendship.addressee_id == me_id),
-        )
-    ).first()
-    
-    if not f or f.status != "accepted":
-        return
-
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if f.last_streak_date == today:
-        return
-
-    if f.last_streak_date:
-        last_date = datetime.strptime(f.last_streak_date, "%Y-%m-%d").date()
-        today_date = date.today()
-        delta = (today_date - last_date).days
-        
-        if delta == 1:
-            f.streak_count += 1
-        elif delta >= 5:
-            f.streak_count = 1 
-        elif delta >= 2:
-            f.streak_count = 1
-    else:
-        f.streak_count = 1
-
-    f.last_streak_date = today
-    db.commit()
-
 @router.post("/streak/{friend_id}/restore")
-def restore_streak(friend_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    f = db.query(Friendship).filter(
-        or_(
-            and_(Friendship.requester_id == me.id, Friendship.addressee_id == friend_id),
-            and_(Friendship.requester_id == friend_id, Friendship.addressee_id == me.id),
-        )
-    ).first()
-    
-    if not f:
-        raise HTTPException(404, "Friendship not found")
-        
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    f.last_streak_date = today
-    db.commit()
-    return {"ok": True, "streak_count": f.streak_count}
+def restore_streak_old(friend_id: str, me: User = Depends(get_current_user)):
+    """Old free restore (anyone could restore any streak for nothing). Streaks now come from sharing Reels."""
+    raise HTTPException(410, "Streaks now work by sharing Reels. Restore from the streak screen in the chat.")
+
 
 @router.get("", response_model=list[ConversationOut])
 def list_conversations(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -86,11 +44,7 @@ def list_conversations(me: User = Depends(get_current_user), db: Session = Depen
     hidden = blocked_ids(db, me.id)
     ex_all = extras(db, list({(m.recipient_id if m.sender_id == me.id else m.sender_id) for m in rows if (m.recipient_id if m.sender_id == me.id else m.sender_id)}))
     
-    friendships = db.query(Friendship).filter(
-        Friendship.status == "accepted",
-        or_(Friendship.requester_id == me.id, Friendship.addressee_id == me.id)
-    ).all()
-    streak_map = { (f.addressee_id if f.requester_id == me.id else f.requester_id): f.streak_count for f in friendships }
+    streak_map = reel_streaks.streaks_map(db, me.id, list({(m.recipient_id if m.sender_id == me.id else m.sender_id) for m in rows if (m.recipient_id if m.sender_id == me.id else m.sender_id)}))
 
     for m in rows:
         other = m.recipient_id if m.sender_id == me.id else m.sender_id
@@ -111,7 +65,9 @@ def list_conversations(me: User = Depends(get_current_user), db: Session = Depen
             last_message=m.content[:80] or "📷 Image",
             last_at=m.created_at.isoformat(),
             unread_count=unread,
-            streak=streak_map.get(other, 0),
+            streak=streak_map.get(other, {}).get("count", 0),
+            streak_state=streak_map.get(other, {}).get("state", "none"),
+            streak_at_risk=bool(streak_map.get(other, {}).get("at_risk", False)),
             avatar_url=ex_all.get(other, {}).get("avatar_url"),
             is_verified=ex_all.get(other, {}).get("is_verified", False),
         ))
@@ -207,7 +163,6 @@ async def send_dm(
     db.add(m)
     db.flush()
 
-    _update_streak(db, me.id, user_id)
 
     notif = Notification(
         user_id=user_id, type="dm",

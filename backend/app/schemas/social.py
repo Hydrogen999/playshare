@@ -37,6 +37,8 @@ class ConversationOut(BaseModel):
     frame_color: str | None = None
     is_premium: bool = False
     streak: int = 0
+    streak_state: str = "none"        # none | active | broken | ended
+    streak_at_risk: bool = False
     avatar_url: str | None = None
     is_verified: bool = False
 

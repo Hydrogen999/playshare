@@ -29,6 +29,13 @@ def feed(tab: str = "foryou", offset: int = 0, limit: int = 10, me: User = Depen
     return svc.feed(db, me, "following" if tab == "following" else "foryou", offset, limit)
 
 
+@router.get("/item/{reel_id}")
+def get_one(reel_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One Reel by id (used by Reel cards in chat). 404 when it was deleted."""
+    r = _run(svc.get_reel, db, me, reel_id)
+    return svc._present(db, [r], me.id)[0]
+
+
 @router.get("/users/{user_id}")
 def user_reels(user_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return svc.user_reels(db, me, user_id)

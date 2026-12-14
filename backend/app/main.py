@@ -13,7 +13,7 @@ from app.routers import (
     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, payments,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification, life, follow, reels, word,
+    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, word,
 )
 from app.services.http_security import SecurityMiddleware, secret_key_problem
 from app.services.ledger import bootstrap_ledger
@@ -140,6 +140,7 @@ app.include_router(calls.router)
 app.include_router(ai.router)
 app.include_router(admin.router)
 app.include_router(admin_auth.router)
+app.include_router(reel_share.router)
 app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)

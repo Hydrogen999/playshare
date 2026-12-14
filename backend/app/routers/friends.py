@@ -10,6 +10,7 @@ from app.models.social import Friendship, Notification, Status, StatusView
 from app.models.user import User
 from app.schemas.social import FriendOut, FriendRequestOut
 from app.services.cosmetics import get_frame_styles_bulk
+from app.services import reel_streaks
 from app.services.media import BadMedia, MAX_ANY, save_media
 from app.services.premium import premium_bulk
 from app.services.safety import blocked_ids, can_see, check_interaction, peek_safety
@@ -56,6 +57,7 @@ def list_friends(me: User = Depends(get_current_user), db: Session = Depends(get
     frames = get_frame_styles_bulk(db, other_ids)
     premiums = premium_bulk(db, other_ids)
     ex = extras(db, other_ids)
+    streaks = reel_streaks.streaks_map(db, me.id, other_ids)
 
     out: list[FriendOut] = []
     for r in rows:
@@ -64,7 +66,7 @@ def list_friends(me: User = Depends(get_current_user), db: Session = Depends(get
         out.append(FriendOut(
             id=info["id"], username=info["username"], avatar_id=info["avatar_id"],
             level=info["level"], online=False, frame_color=frames.get(other_id),
-            is_premium=premiums.get(other_id, False), streak_count=r.streak_count,
+            is_premium=premiums.get(other_id, False), streak_count=streaks.get(other_id, {}).get("count", 0),
             avatar_url=ex[other_id]["avatar_url"], is_verified=ex[other_id]["is_verified"],
         ))
     return out
