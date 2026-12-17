@@ -37,3 +37,7 @@ from app.models.verification import (  # noqa: F401
     VerificationApplication, VerificationAuditLog, VerificationDocument,
     VerificationPayment, VerificationReview,
 )
+
+from app.models.reel_meta import (  # noqa: F401
+    MusicTrack, ReelHashtag, ReelMeta, ReelTag, ReelTagSetting,
+)

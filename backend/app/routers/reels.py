@@ -1,6 +1,7 @@
+import asyncio
 import html
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -10,7 +11,7 @@ from app.deps import get_current_user
 from app.models.reels import Reel
 from app.models.user import User
 from app.services import reels as svc
-from app.services.media import MAX_ANY
+from app.services.media import MAX_ANY, MAX_IMAGE
 from app.services.ratelimit import guard
 
 router = APIRouter(prefix="/api/v1/reels", tags=["reels"])
@@ -42,10 +43,25 @@ def user_reels(user_id: str, me: User = Depends(get_current_user), db: Session =
 
 
 @router.post("")
-async def create(caption: str = Form(""), allow_download: bool = Form(True), file: UploadFile = File(...),
+async def create(background: BackgroundTasks,
+                 caption: str = Form(""), allow_download: bool = Form(True),
+                 category: str = Form(""), hashtags: str = Form(""), tagged_user_ids: str = Form(""),
+                 visibility: str = Form("public"), duration_ms: int = Form(0),
+                 file: UploadFile = File(...), cover: UploadFile | None = File(None),
                  me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     data = await file.read(MAX_ANY + 1)
-    return _run(svc.create_reel, db, me, caption, data, file.filename or "", allow_download)
+    cover_data = await cover.read(MAX_IMAGE + 1) if cover is not None else None
+    # The file is parsed with ffprobe, so run it off the event loop.
+    out = await asyncio.to_thread(
+        _run, svc.create_reel, db, me, caption, data, file.filename or "", allow_download,
+        category=category, hashtags=hashtags, tagged_ids=tagged_user_ids, visibility=visibility,
+        cover=cover_data or None, cover_name=(cover.filename or "") if cover is not None else "",
+        duration_ms=duration_ms or None)
+    notify = out.pop("_notify", [])
+    if notify:
+        from app.services.reel_meta import push_tagged
+        background.add_task(push_tagged, me.username, out["id"], notify)
+    return out
 
 
 @router.delete("/{reel_id}")
@@ -97,6 +113,9 @@ def public_page(reel_id: str, db: Session = Depends(get_db)):
     """Link people can open in a browser when you share a reel."""
     r = db.get(Reel, reel_id)
     if not r:
+        raise HTTPException(404, "Reel not found")
+    from app.services.reel_meta import visibility_of
+    if visibility_of(db, r.id) != "public":          # followers-only / only-me reels have no public page
         raise HTTPException(404, "Reel not found")
     u = db.get(User, r.user_id)
     name = html.escape(u.username if u else "someone")

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.reels import Reel, ReelComment, ReelLike, ReelView, UserFollow
 from app.models.safety import MediaFile
 from app.models.user import User
+from app.services import reel_meta_rules as _meta_rules
 from app.services import reels_rules as rules
 from app.services.media import BadMedia, save_media
 from app.services.safety import blocked_ids
@@ -32,6 +33,11 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _meta_mod():
+    from app.services import reel_meta          # local import: reel_meta imports ReelError from this module
+    return reel_meta
+
+
 def _media_id(url: str) -> str | None:
     return url[7:].split(".")[0] if url.startswith("/media/") else None
 
@@ -45,12 +51,14 @@ def _present(db: Session, reels: list[Reel], viewer_id: str) -> list[dict]:
     ids = [r.id for r in reels]
     liked = {x.reel_id for x in db.query(ReelLike).filter(ReelLike.reel_id.in_(ids), ReelLike.user_id == viewer_id).all()}
     following = {x.following_id for x in db.query(UserFollow).filter(UserFollow.follower_id == viewer_id, UserFollow.following_id.in_(uids)).all()}
+    from app.services import reel_meta as _meta      # local import: reel_meta imports ReelError from here
+    metas = _meta.meta_for(db, ids, blocked_ids(db, viewer_id), viewer_id)
     out = []
     for r in reels:
         u = users.get(r.user_id)
         if not u:
             continue
-        out.append({
+        out.append({**metas.get(r.id, {}),
             "id": r.id, "caption": r.caption, "media_url": r.media_url, "allow_download": r.allow_download,
             "views": r.views, "likes": r.likes, "comments": r.comments, "shares": r.shares,
             "liked_by_me": r.id in liked, "mine": r.user_id == viewer_id,
@@ -64,19 +72,39 @@ def _present(db: Session, reels: list[Reel], viewer_id: str) -> list[dict]:
 
 
 # ------------------------------------------------------------ posting
-def create_reel(db: Session, user: User, caption: str, data: bytes, filename: str, allow_download: bool) -> dict:
+def create_reel(db: Session, user: User, caption: str, data: bytes, filename: str, allow_download: bool, *,
+                category=None, hashtags=None, tagged_ids=None, visibility: str = "public",
+                cover: bytes | None = None, cover_name: str = "", duration_ms: int | None = None) -> dict:
+    from app.services import reel_meta as _meta
+    from app.services.video_probe import BadVideo, probe_bytes
+
     recent = db.query(Reel).filter(Reel.user_id == user.id, Reel.created_at >= _now() - timedelta(days=1)).count()
     if recent >= rules.MAX_REELS_PER_DAY:
         raise ReelError(429, "You have reached today's reel limit.")
+    caption = rules.clean_caption(caption)
+    prepared = _meta.prepare(caption, category, hashtags, tagged_ids, visibility)    # 422 on bad input
+    _meta.check_not_spam(db, user, caption)
+    try:
+        info = probe_bytes(data)          # looks inside the file; None when ffprobe is not installed
+    except BadVideo as e:
+        raise ReelError(400, str(e)) from None
     try:
         url = save_media(db, user.id, data, filename, only=("video",))
+        cover_url = save_media(db, user.id, cover, cover_name, only=("image",)) if cover else None
     except BadMedia as e:
         raise ReelError(400, str(e)) from None
-    reel = Reel(user_id=user.id, caption=rules.clean_caption(caption), media_url=url, allow_download=allow_download)
+    reel = Reel(user_id=user.id, caption=caption, media_url=url, allow_download=allow_download)
     db.add(reel)
+    db.flush()
+    seconds = info.duration_s if info else None
+    dur = int(seconds * 1000) if seconds else (duration_ms if duration_ms and 0 < duration_ms <= 93_000 else None)
+    tagged, skipped = _meta.attach(db, user, reel, prepared, cover_url=cover_url, duration_ms=dur)
     db.commit()
     db.refresh(reel)
-    return _present(db, [reel], user.id)[0]
+    out = _present(db, [reel], user.id)[0]
+    out["skipped_tags"] = skipped
+    out["_notify"] = [t["id"] for t in tagged]
+    return out
 
 
 def _remove(db: Session, reels: list[Reel]) -> None:
@@ -89,6 +117,8 @@ def _remove(db: Session, reels: list[Reel]) -> None:
     db.query(ReelComment).filter(ReelComment.reel_id.in_(ids)).delete(synchronize_session=False)
     if mids:
         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
+    from app.services import reel_meta as _meta
+    _meta.purge(db, ids)
     db.query(Reel).filter(Reel.id.in_(ids)).delete(synchronize_session=False)
 
 
@@ -108,6 +138,8 @@ def purge_user(db: Session, user_id: str) -> None:
     db.query(ReelView).filter(ReelView.viewer_id == user_id).delete(synchronize_session=False)
     db.query(ReelComment).filter(ReelComment.user_id == user_id).delete(synchronize_session=False)
     db.query(UserFollow).filter((UserFollow.follower_id == user_id) | (UserFollow.following_id == user_id)).delete(synchronize_session=False)
+    from app.services import reel_meta as _meta
+    _meta.purge_user(db, user_id)
 
 
 # ------------------------------------------------------------ feeds
@@ -121,12 +153,15 @@ def feed(db: Session, viewer: User, tab: str, offset: int, limit: int) -> dict:
         if not ids:
             return {"reels": [], "next_offset": None}
         rows = q.filter(Reel.user_id.in_(ids)).order_by(Reel.created_at.desc()).limit(200).all()
+        rows = _meta_mod().filter_viewable(db, viewer, rows)
     else:
         since = _now() - timedelta(days=rules.FEED_WINDOW_DAYS)
         rows = q.filter(Reel.created_at >= since, Reel.user_id != viewer.id).order_by(Reel.created_at.desc()).limit(rules.CANDIDATES).all()
+        rows = _meta_mod().filter_viewable(db, viewer, rows)
         now = _now()
         rows.sort(key=lambda r: rules.score(r.views, r.likes, r.comments, r.shares,
                                             (now - _aware(r.created_at)).total_seconds() / 3600), reverse=True)
+        rows = _meta_rules.spread_authors(rows, lambda r: r.user_id)     # one creator cannot fill a page
     chunk, nxt = rules.page(rows, offset, limit)
     return {"reels": _present(db, chunk, viewer.id), "next_offset": nxt}
 
@@ -135,12 +170,14 @@ def user_reels(db: Session, viewer: User, user_id: str) -> list[dict]:
     if user_id != viewer.id and user_id in blocked_ids(db, viewer.id):
         return []
     rows = db.query(Reel).filter(Reel.user_id == user_id).order_by(Reel.created_at.desc()).limit(60).all()
-    return _present(db, rows, viewer.id)
+    return _present(db, _meta_mod().filter_viewable(db, viewer, rows), viewer.id)
 
 
 def get_reel(db: Session, viewer: User, reel_id: str) -> Reel:
     r = db.get(Reel, reel_id)
     if not r or (r.user_id != viewer.id and r.user_id in blocked_ids(db, viewer.id)):
+        raise ReelError(404, "Reel not found.")
+    if not _meta_mod().can_view_reel(db, viewer, r):        # followers-only / only-me
         raise ReelError(404, "Reel not found.")
     return r
 

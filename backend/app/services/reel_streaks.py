@@ -99,6 +99,9 @@ def share_reel(db: Session, sender: User, reel_id: str, recipient_ids: list[str]
     Shares between friends can also move their Reels streak (see streak_rules)."""
     now = now or _now()
     reel = reels_svc.get_reel(db, sender, reel_id)                  # 404 for deleted / hidden Reels
+    from app.services.reel_meta import visibility_of
+    if visibility_of(db, reel.id) == "private":
+        raise ReelError(403, "This reel is only visible to you, so it cannot be sent.")
     ids = [i for i in dict.fromkeys(recipient_ids or []) if i and i != sender.id]
     if not ids:
         raise ReelError(400, "Pick at least one person.")

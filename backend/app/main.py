@@ -13,7 +13,7 @@ from app.routers import (
     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, payments,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, word,
+    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, word,
 )
 from app.services.http_security import SecurityMiddleware, secret_key_problem
 from app.services.ledger import bootstrap_ledger
@@ -33,6 +33,10 @@ if settings.SECRET_KEY.startswith("dev-secret"):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.services.video_probe import probe_available
+    if not probe_available():
+        print("[reels] ffprobe is not installed: uploaded videos are checked by file type and size only, "
+              "not decoded (length, size and codec limits are skipped). Install ffmpeg on the server to enable them.")
     db = SessionLocal()
     try:
         bootstrap_ledger(db)
@@ -144,6 +148,7 @@ app.include_router(reel_share.router)
 app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)
+app.include_router(reel_discovery.router)
 app.include_router(reels.router)
 app.include_router(reels.public)
 app.include_router(word.router)
