@@ -1,0 +1,651 @@
+diff -ruN a/backend/app/models/__init__.py b/backend/app/models/__init__.py
+--- a/backend/app/models/__init__.py	2026-12-18 00:04:30.167501965 +0000
++++ b/backend/app/models/__init__.py	2026-12-18 00:04:30.169654472 +0000
+@@ -41,3 +41,5 @@
+ from app.models.reel_meta import (  # noqa: F401
+     MusicTrack, ReelHashtag, ReelMeta, ReelTag, ReelTagSetting,
+ )
++
++from app.models.cloud_media import CloudDeleteQueue, CloudMedia  # noqa: F401
+diff -ruN a/backend/app/models/cloud_media.py b/backend/app/models/cloud_media.py
+--- a/backend/app/models/cloud_media.py	1970-01-01 00:00:00.000000000 +0000
++++ b/backend/app/models/cloud_media.py	2026-12-18 00:04:30.169920036 +0000
+@@ -0,0 +1,35 @@
++"""Where a media file lives when it is hosted on Cloudinary instead of in the
++database. NEW tables only, so nothing existing changes."""
++
++from datetime import datetime, timezone
++
++from sqlalchemy import DateTime, Integer, String
++from sqlalchemy.orm import Mapped, mapped_column
++
++from app.database import Base
++
++
++def _now() -> datetime:
++    return datetime.now(timezone.utc)
++
++
++class CloudMedia(Base):
++    """`id` is the same 32-hex id used in /media/<id>.<ext>, so every existing link keeps working."""
++    __tablename__ = "cloud_media"
++
++    id: Mapped[str] = mapped_column(String(32), primary_key=True)
++    public_id: Mapped[str] = mapped_column(String(120), nullable=False)
++    resource_type: Mapped[str] = mapped_column(String(10), nullable=False)      # image | video | raw
++    url: Mapped[str] = mapped_column(String(400), nullable=False)
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
++
++
++class CloudDeleteQueue(Base):
++    """Cloudinary files waiting to be deleted. A queue (not a direct call) so a
++    network hiccup never leaves files behind: the job simply tries again."""
++    __tablename__ = "cloud_delete_queue"
++
++    public_id: Mapped[str] = mapped_column(String(120), primary_key=True)
++    resource_type: Mapped[str] = mapped_column(String(10), nullable=False)
++    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+diff -ruN a/backend/app/routers/media.py b/backend/app/routers/media.py
+--- a/backend/app/routers/media.py	2026-12-18 00:04:30.167194712 +0000
++++ b/backend/app/routers/media.py	2026-12-18 00:04:30.170306982 +0000
+@@ -1,5 +1,5 @@
+-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+-from fastapi.responses import Response, StreamingResponse
++from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
++from fastapi.responses import RedirectResponse, Response, StreamingResponse
+ from sqlalchemy import LargeBinary, func
+ from sqlalchemy.orm import Session
+ 
+@@ -7,6 +7,7 @@
+ from app.deps import get_current_user
+ from app.models.safety import MediaFile
+ from app.models.user import User
++from app.services import cloud_media
+ from app.services.media import MAX_ANY, STREAM_CHUNK, BadMedia, parse_range, plan_media_response, save_media
+ 
+ router = APIRouter(tags=["media"])
+@@ -37,6 +38,9 @@
+     mid = name.split(".")[0]
+     if len(mid) != 32 or not all(c in "0123456789abcdef" for c in mid):
+         raise HTTPException(404, "Not found")
++    cloud_url = cloud_media.get_url(db, mid)
++    if cloud_url:        # hosted on Cloudinary: a tiny redirect, Cloudinary sends the bytes
++        return RedirectResponse(cloud_url, status_code=302, headers={"Cache-Control": "public, max-age=3600"})
+     meta = db.query(MediaFile.mime, MediaFile.size).filter(MediaFile.id == mid).first()
+     if not meta:
+         raise HTTPException(404, "Not found")
+@@ -65,12 +69,19 @@
+         return Response(content=data, media_type=row.mime, headers=_SAFE_HEADERS)
+ 
+ 
++def _drain_cloud_queue() -> None:
++    with SessionLocal() as s:
++        cloud_media.run_delete_queue(s)
++
++
+ @router.post("/api/v1/media")
+-async def upload_media(file: UploadFile = File(...), me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++async def upload_media(background: BackgroundTasks, file: UploadFile = File(...), me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+     data = await file.read(MAX_ANY + 1)
+     try:
+         url = save_media(db, me.id, data, file.filename or "")
+     except BadMedia as e:
+         raise HTTPException(400, str(e))
+     db.commit()
++    if cloud_media.enabled():
++        background.add_task(_drain_cloud_queue)
+     return {"url": url}
+diff -ruN a/backend/app/routers/safety.py b/backend/app/routers/safety.py
+--- a/backend/app/routers/safety.py	2026-12-18 00:04:30.167223548 +0000
++++ b/backend/app/routers/safety.py	2026-12-18 00:04:30.170403856 +0000
+@@ -245,6 +245,8 @@
+     db.query(UserReport).filter(UserReport.reporter_id == uid).delete(synchronize_session=False)
+     db.query(UserSafety).filter(UserSafety.user_id == uid).delete(synchronize_session=False)
+     db.query(UserPhoto).filter(UserPhoto.user_id == uid).delete(synchronize_session=False)
++    from app.services import cloud_media
++    cloud_media.forget_owner(db, uid)
+     db.query(MediaFile).filter(MediaFile.owner_id == uid).delete(synchronize_session=False)
+     db.query(EmailCode).filter(EmailCode.email == me.email).delete(synchronize_session=False)
+     db.query(DeviceToken).filter(DeviceToken.user_id == uid).delete(synchronize_session=False)
+diff -ruN a/backend/app/services/cloud_media.py b/backend/app/services/cloud_media.py
+--- a/backend/app/services/cloud_media.py	1970-01-01 00:00:00.000000000 +0000
++++ b/backend/app/services/cloud_media.py	2026-12-18 00:04:30.171358642 +0000
+@@ -0,0 +1,156 @@
++"""Cloudinary hosting for uploaded media.
++
++Switched on ONLY when Cloudinary keys are set in the environment:
++    CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
++(or the single CLOUDINARY_URL=cloudinary://KEY:SECRET@CLOUD that Cloudinary's dashboard shows).
++With no keys the app behaves exactly as before (files stored in the database).
++
++Why: files served from /media used to travel through the web server, which used
++up the host's monthly bandwidth. Now /media/<id> answers with a small redirect
++and Cloudinary's network delivers the bytes.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import logging
++import os
++import time
++from dataclasses import dataclass
++from urllib.parse import urlparse
++
++import requests
++from sqlalchemy.orm import Session
++
++from app.models.cloud_media import CloudDeleteQueue, CloudMedia
++
++log = logging.getLogger("cloud_media")
++TIMEOUT_S = 120
++MAX_DELETE_ATTEMPTS = 8
++
++
++@dataclass(frozen=True)
++class CloudConfig:
++    cloud: str
++    key: str
++    secret: str
++    folder: str = "playsphere"
++
++
++def config() -> CloudConfig | None:
++    """Read from the environment at call time (so tests and redeploys pick changes up)."""
++    folder = os.environ.get("CLOUDINARY_FOLDER", "playsphere").strip("/ ") or "playsphere"
++    cloud = os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
++    key = os.environ.get("CLOUDINARY_API_KEY", "").strip()
++    secret = os.environ.get("CLOUDINARY_API_SECRET", "").strip()
++    url = os.environ.get("CLOUDINARY_URL", "").strip()
++    if url and not (cloud and key and secret):
++        u = urlparse(url)
++        if u.scheme == "cloudinary" and u.username and u.password and u.hostname:
++            cloud, key, secret = u.hostname, u.username, u.password
++    if cloud and key and secret:
++        return CloudConfig(cloud, key, secret, folder)
++    return None
++
++
++def enabled() -> bool:
++    return config() is not None
++
++
++def resource_type_for(kind: str) -> str:
++    """Cloudinary stores audio under 'video'."""
++    return "image" if kind == "image" else "video" if kind in ("video", "audio") else "raw"
++
++
++def sign(params: dict[str, str], secret: str) -> str:
++    """Cloudinary's signature: SHA-1 of 'k=v&k=v' (keys sorted, empty values skipped) + the secret."""
++    to_sign = "&".join(f"{k}={params[k]}" for k in sorted(params) if params[k] not in ("", None))
++    return hashlib.sha1((to_sign + secret).encode()).hexdigest()
++
++
++class CloudError(Exception):
++    pass
++
++
++def upload(data: bytes, mid: str, kind: str, filename: str = "file") -> tuple[str, str, str]:
++    """Send one file to Cloudinary. Returns (public_id, resource_type, https url)."""
++    cfg = config()
++    if cfg is None:
++        raise CloudError("Cloudinary is not configured.")
++    rtype = resource_type_for(kind)
++    public_id = f"{cfg.folder}/{mid}"
++    params = {"public_id": public_id, "timestamp": str(int(time.time()))}
++    body = {**params, "api_key": cfg.key, "signature": sign(params, cfg.secret)}
++    try:
++        r = requests.post(f"https://api.cloudinary.com/v1_1/{cfg.cloud}/{rtype}/upload",
++                          data=body, files={"file": (filename or "file", data)}, timeout=TIMEOUT_S)
++    except requests.RequestException as e:
++        raise CloudError(f"Could not reach Cloudinary: {e.__class__.__name__}") from None
++    if r.status_code != 200:
++        try:
++            msg = r.json().get("error", {}).get("message", "")
++        except ValueError:
++            msg = ""
++        raise CloudError(f"Cloudinary refused the upload ({r.status_code}) {msg}"[:200])
++    try:
++        url = r.json()["secure_url"]
++    except (ValueError, KeyError):
++        raise CloudError("Cloudinary sent an unexpected reply.") from None
++    return public_id, rtype, url
++
++
++def destroy(public_id: str, rtype: str) -> bool:
++    """Delete one file. True when it is gone (including 'not found')."""
++    cfg = config()
++    if cfg is None:
++        return False
++    params = {"public_id": public_id, "timestamp": str(int(time.time()))}
++    body = {**params, "api_key": cfg.key, "signature": sign(params, cfg.secret)}
++    try:
++        r = requests.post(f"https://api.cloudinary.com/v1_1/{cfg.cloud}/{rtype}/destroy", data=body, timeout=30)
++        return r.status_code == 200 and r.json().get("result") in ("ok", "not found")
++    except (requests.RequestException, ValueError):
++        return False
++
++
++# ------------------------------------------------------------------ bookkeeping
++def get_url(db: Session, mid: str) -> str | None:
++    row = db.get(CloudMedia, mid)
++    return row.url if row else None
++
++
++def register(db: Session, mid: str, public_id: str, rtype: str, url: str) -> None:
++    db.add(CloudMedia(id=mid, public_id=public_id, resource_type=rtype, url=url))
++
++
++def forget_ids(db: Session, mids: list[str]) -> None:
++    """Call right BEFORE deleting media_files rows: queues the matching Cloudinary
++    files for deletion and removes their lookup rows. Does not commit."""
++    if not mids:
++        return
++    for row in db.query(CloudMedia).filter(CloudMedia.id.in_(mids)).all():
++        if db.get(CloudDeleteQueue, row.public_id) is None:
++            db.add(CloudDeleteQueue(public_id=row.public_id, resource_type=row.resource_type))
++        db.delete(row)
++
++
++def forget_owner(db: Session, owner_id: str) -> None:
++    from app.models.safety import MediaFile
++    forget_ids(db, [m for (m,) in db.query(MediaFile.id).filter(MediaFile.owner_id == owner_id).all()])
++
++
++def run_delete_queue(db: Session, limit: int = 50) -> dict:
++    """Delete queued Cloudinary files. Safe to run any time, as often as you like."""
++    done = failed = 0
++    for q in db.query(CloudDeleteQueue).order_by(CloudDeleteQueue.created_at).limit(limit).all():
++        if destroy(q.public_id, q.resource_type):
++            db.delete(q)
++            done += 1
++        else:
++            q.attempts += 1
++            failed += 1
++            if q.attempts >= MAX_DELETE_ATTEMPTS:
++                log.warning("giving up deleting %s from Cloudinary after %s tries", q.public_id, q.attempts)
++                db.delete(q)
++    db.commit()
++    return {"deleted": done, "failed": failed}
+diff -ruN a/backend/app/services/life.py b/backend/app/services/life.py
+--- a/backend/app/services/life.py	2026-12-18 00:04:30.166161623 +0000
++++ b/backend/app/services/life.py	2026-12-18 00:04:30.170975350 +0000
+@@ -133,6 +133,8 @@
+     db.query(LifeLike).filter(LifeLike.post_id.in_(ids)).delete(synchronize_session=False)
+     db.query(LifeComment).filter(LifeComment.post_id.in_(ids)).delete(synchronize_session=False)
+     if mids:
++        from app.services import cloud_media
++        cloud_media.forget_ids(db, mids)
+         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
+     db.query(LifePost).filter(LifePost.id.in_(ids)).delete(synchronize_session=False)
+ 
+diff -ruN a/backend/app/services/media.py b/backend/app/services/media.py
+--- a/backend/app/services/media.py	2026-12-18 00:04:30.166648250 +0000
++++ b/backend/app/services/media.py	2026-12-18 00:04:30.171007879 +0000
+@@ -95,7 +95,18 @@
+         raise BadMedia("Daily upload limit reached. Try again tomorrow.")
+ 
+     mid = secrets.token_hex(16)
+-    db.add(MediaFile(id=mid, owner_id=owner_id, mime=mime, ext=ext, size=len(data), data=data))
++    stored = data
++    from app.services import cloud_media
++    if cloud_media.enabled():
++        try:
++            public_id, rtype, url = cloud_media.upload(data, mid, kind, f"{mid}.{ext}")
++            cloud_media.register(db, mid, public_id, rtype, url)
++            stored = b""        # the bytes live on Cloudinary, not in the database
++        except cloud_media.CloudError as e:
++            # Never lose an upload because the CDN is down: keep it in the database instead.
++            import logging
++            logging.getLogger("cloud_media").warning("falling back to database storage: %s", e)
++    db.add(MediaFile(id=mid, owner_id=owner_id, mime=mime, ext=ext, size=len(data), data=stored))
+     db.flush()
+     return f"/media/{mid}.{ext}"
+ 
+diff -ruN a/backend/app/services/promo.py b/backend/app/services/promo.py
+--- a/backend/app/services/promo.py	2026-12-18 00:04:30.166064423 +0000
++++ b/backend/app/services/promo.py	2026-12-18 00:04:30.171058306 +0000
+@@ -114,6 +114,8 @@
+         raise PromoError(409, "Only unpaid ads can be deleted.")
+     mid = c.media_url[7:].split(".")[0] if c.media_url.startswith("/media/") else None
+     if mid:
++        from app.services import cloud_media
++        cloud_media.forget_ids(db, [mid])
+         db.query(MediaFile).filter(MediaFile.id == mid).delete(synchronize_session=False)
+     db.delete(c)
+     db.commit()
+diff -ruN a/backend/app/services/reel_meta.py b/backend/app/services/reel_meta.py
+--- a/backend/app/services/reel_meta.py	2026-12-18 00:04:30.166544429 +0000
++++ b/backend/app/services/reel_meta.py	2026-12-18 00:04:30.171344716 +0000
+@@ -399,6 +399,8 @@
+     covers = [m.cover_url for m in db.query(ReelMeta).filter(ReelMeta.reel_id.in_(reel_ids)).all() if m.cover_url]
+     mids = [c[7:].split(".")[0] for c in covers if c.startswith("/media/")]
+     if mids:
++        from app.services import cloud_media
++        cloud_media.forget_ids(db, mids)
+         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
+     for model in (ReelMeta, ReelHashtag, ReelTag):
+         db.query(model).filter(model.reel_id.in_(reel_ids)).delete(synchronize_session=False)
+diff -ruN a/backend/app/services/reels.py b/backend/app/services/reels.py
+--- a/backend/app/services/reels.py	2026-12-18 00:04:30.166633482 +0000
++++ b/backend/app/services/reels.py	2026-12-18 00:04:30.171104531 +0000
+@@ -116,6 +116,8 @@
+         db.query(model).filter(model.reel_id.in_(ids)).delete(synchronize_session=False)
+     db.query(ReelComment).filter(ReelComment.reel_id.in_(ids)).delete(synchronize_session=False)
+     if mids:
++        from app.services import cloud_media
++        cloud_media.forget_ids(db, mids)
+         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
+     from app.services import reel_meta as _meta
+     _meta.purge(db, ids)
+diff -ruN a/backend/scripts/migrate_media_to_cloudinary.py b/backend/scripts/migrate_media_to_cloudinary.py
+--- a/backend/scripts/migrate_media_to_cloudinary.py	1970-01-01 00:00:00.000000000 +0000
++++ b/backend/scripts/migrate_media_to_cloudinary.py	2026-12-18 00:04:30.171490928 +0000
+@@ -0,0 +1,78 @@
++#!/usr/bin/env python3
++"""Move media that is stored in the database over to Cloudinary.
++
++Run it on the server (Render > Shell) AFTER you set the three CLOUDINARY_*
++environment variables and took a Neon backup branch:
++
++    python scripts/migrate_media_to_cloudinary.py --dry-run     # shows what it would do
++    python scripts/migrate_media_to_cloudinary.py --limit 5     # try a few first
++    python scripts/migrate_media_to_cloudinary.py               # everything
++
++* Links never change: /media/<id>.<ext> keeps working (it now redirects).
++* One file at a time, each committed on its own, so you can stop and re-run it
++  safely. Files already moved are skipped.
++* A file's bytes are emptied from the database only AFTER Cloudinary confirmed it.
++* Afterwards run  VACUUM FULL media_files;  in the Neon SQL editor to get the space back.
++"""
++
++from __future__ import annotations
++
++import argparse
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from sqlalchemy import func  # noqa: E402
++from sqlalchemy.orm import Session  # noqa: E402
++
++from app.models.cloud_media import CloudMedia  # noqa: E402
++from app.models.safety import MediaFile  # noqa: E402
++from app.services import cloud_media  # noqa: E402
++
++
++def _kind(mime: str) -> str:
++    return "image" if mime.startswith("image/") else "audio" if mime.startswith("audio/") else "video"
++
++
++def migrate(db: Session, *, limit: int | None = None, dry_run: bool = False, log=print) -> dict:
++    if not cloud_media.enabled():
++        raise SystemExit("Cloudinary is not configured: set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET.")
++    already = db.query(CloudMedia.id)
++    q = (db.query(MediaFile.id, MediaFile.ext, MediaFile.mime, MediaFile.size)
++         .filter(func.length(MediaFile.data) > 0, ~MediaFile.id.in_(already))
++         .order_by(MediaFile.created_at))
++    if limit:
++        q = q.limit(limit)
++    todo = q.all()
++    total_bytes = sum(r.size for r in todo)
++    log(f"{len(todo)} file(s) to move, {total_bytes / 1048576:.1f} MB" + ("  (dry run: nothing will change)" if dry_run else ""))
++    moved = failed = 0
++    for i, (mid, ext, mime, size) in enumerate(todo, 1):
++        if dry_run:
++            log(f"  would move {mid}.{ext}  {size / 1024:.0f} kB")
++            continue
++        data = db.query(MediaFile.data).filter(MediaFile.id == mid).scalar()
++        try:
++            public_id, rtype, url = cloud_media.upload(bytes(data), mid, _kind(mime), f"{mid}.{ext}")
++        except cloud_media.CloudError as e:
++            failed += 1
++            log(f"  [{i}/{len(todo)}] FAILED {mid}.{ext}: {e}")
++            continue
++        cloud_media.register(db, mid, public_id, rtype, url)
++        db.query(MediaFile).filter(MediaFile.id == mid).update({"data": b""}, synchronize_session=False)
++        db.commit()
++        moved += 1
++        log(f"  [{i}/{len(todo)}] moved {mid}.{ext}")
++    log(f"done: moved {moved}, failed {failed}" + ("" if failed == 0 else "  (run it again to retry the failed ones)"))
++    return {"found": len(todo), "moved": moved, "failed": failed}
++
++
++if __name__ == "__main__":
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("--dry-run", action="store_true")
++    ap.add_argument("--limit", type=int)
++    a = ap.parse_args()
++    from app.database import SessionLocal
++    with SessionLocal() as s:
++        migrate(s, limit=a.limit, dry_run=a.dry_run)
+diff -ruN a/backend/tests/test_cloud_media.py b/backend/tests/test_cloud_media.py
+--- a/backend/tests/test_cloud_media.py	1970-01-01 00:00:00.000000000 +0000
++++ b/backend/tests/test_cloud_media.py	2026-12-18 00:04:30.171655164 +0000
+@@ -0,0 +1,224 @@
++"""Cloudinary hosting: upload, redirect, fallback, cleanup queue, migration.
++Cloudinary's network calls are replaced by a fake, so no account is needed.
++Run:  pytest tests/test_cloud_media.py -q"""
++import base64
++import hashlib
++import importlib.util
++import os
++from pathlib import Path
++
++import pytest
++
++os.environ.setdefault("DATABASE_URL", "sqlite:///./_pytest_unused.db")
++os.environ.setdefault("SECRET_KEY", "dev-secret-test")
++
++import requests                                                # noqa: E402
++from fastapi import FastAPI, Header                            # noqa: E402
++from fastapi.testclient import TestClient                      # noqa: E402
++from sqlalchemy import create_engine                           # noqa: E402
++from sqlalchemy.orm import sessionmaker                        # noqa: E402
++from sqlalchemy.pool import StaticPool                         # noqa: E402
++
++from app import models                                         # noqa: F401,E402
++from app.database import Base, get_db                          # noqa: E402
++from app.deps import get_current_user                          # noqa: E402
++from app.models.cloud_media import CloudDeleteQueue, CloudMedia  # noqa: E402
++from app.models.reel_meta import ReelMeta                      # noqa: E402
++from app.models.reels import Reel                              # noqa: E402
++from app.models.safety import MediaFile                        # noqa: E402
++from app.models.user import User                               # noqa: E402
++from app.routers import media as media_router, reels           # noqa: E402
++from app.services import cloud_media                           # noqa: E402
++from app.services.media import save_media                      # noqa: E402
++
++PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
++ENV = {"CLOUDINARY_CLOUD_NAME": "democloud", "CLOUDINARY_API_KEY": "key123", "CLOUDINARY_API_SECRET": "s3cret"}
++
++
++class FakeCloud:
++    """Stands in for requests.post to api.cloudinary.com."""
++    def __init__(self):
++        self.calls, self.fail_upload, self.fail_destroy, self.status = [], None, False, 200
++
++    def post(self, url, data=None, files=None, timeout=None):
++        self.calls.append((url, dict(data or {}), files))
++        resp = requests.Response()
++        if self.fail_upload == "network" and url.endswith("/upload"):
++            raise requests.ConnectionError("down")
++        if url.endswith("/upload"):
++            resp.status_code = self.status
++            kind = url.split("/")[-2]
++            resp._content = (b'{"secure_url": "https://res.cloudinary.com/democloud/%s/upload/v1/%s.x"}' % (kind.encode(), data["public_id"].encode())
++                             if self.status == 200 else b'{"error": {"message": "Invalid API key"}}')
++        else:
++            resp.status_code = 200
++            resp._content = b'{"result": "%s"}' % (b"error" if self.fail_destroy else b"ok")
++        return resp
++
++
++@pytest.fixture()
++def cloud(monkeypatch):
++    for k, v in ENV.items():
++        monkeypatch.setenv(k, v)
++    fake = FakeCloud()
++    monkeypatch.setattr(requests, "post", fake.post)
++    return fake
++
++
++@pytest.fixture()
++def env():
++    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
++    Base.metadata.create_all(engine)
++    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
++    app = FastAPI()
++    app.include_router(media_router.router)
++    app.include_router(reels.router)
++
++    def _db():
++        s = Session()
++        try:
++            yield s
++        finally:
++            s.close()
++
++    from fastapi import Depends
++    app.dependency_overrides[get_db] = _db
++    app.dependency_overrides[get_current_user] = lambda x_user=Header(...), db=Depends(_db): db.get(User, x_user)
++    media_router.SessionLocal = Session
++    s = Session()
++    u = User(email="a@x.io", username="alice", password_hash="x")
++    s.add(u); s.commit()
++    yield {"c": TestClient(app), "S": Session, "uid": u.id}
++    engine.dispose()
++
++
++def _legacy(S, uid, data=PNG, mid="a" * 32):
++    with S() as s:
++        s.add(MediaFile(id=mid, owner_id=uid, mime="image/png", ext="png", size=len(data), data=data)); s.commit()
++    return mid
++
++
++def test_signature_matches_cloudinarys_documented_example():
++    p = {"eager": "w_400,h_300,c_pad|w_260,h_200,c_crop", "public_id": "sample_image", "timestamp": "1315060510"}
++    assert cloud_media.sign(p, "abcd") == "bfd09f95f331f558cbd1320e67aa8d488770583e"
++
++
++def test_config_from_separate_vars_url_or_nothing(monkeypatch):
++    for k in list(ENV) + ["CLOUDINARY_URL"]:
++        monkeypatch.delenv(k, raising=False)
++    assert cloud_media.config() is None and not cloud_media.enabled()
++    monkeypatch.setenv("CLOUDINARY_CLOUD_NAME", "only-a-name")
++    assert cloud_media.config() is None                                   # incomplete keys do not switch it on
++    monkeypatch.setenv("CLOUDINARY_URL", "cloudinary://K1:S1@mycloud")
++    c = cloud_media.config()
++    assert (c.cloud, c.key, c.secret) == ("mycloud", "K1", "S1")
++
++
++def test_without_keys_nothing_changes(env, monkeypatch):
++    for k in list(ENV) + ["CLOUDINARY_URL"]:
++        monkeypatch.delenv(k, raising=False)
++    monkeypatch.setattr(requests, "post", lambda *a, **k: pytest.fail("must not call Cloudinary"))
++    with env["S"]() as s:
++        url = save_media(s, env["uid"], PNG, "a.png"); s.commit()
++        mid = url[7:].split(".")[0]
++        assert s.get(MediaFile, mid).data == PNG and s.get(CloudMedia, mid) is None
++
++
++def test_upload_is_signed_and_bytes_leave_the_database(env, cloud):
++    with env["S"]() as s:
++        url = save_media(s, env["uid"], PNG, "a.png"); s.commit()
++        mid = url[7:].split(".")[0]
++        row, cm = s.get(MediaFile, mid), s.get(CloudMedia, mid)
++        assert url == f"/media/{mid}.png" and row.data == b"" and row.size == len(PNG) and row.mime == "image/png"
++        assert cm.public_id == f"playsphere/{mid}" and cm.resource_type == "image" and cm.url.startswith("https://res.cloudinary.com/democloud/image/")
++    (u, body, files), = cloud.calls
++    assert u == "https://api.cloudinary.com/v1_1/democloud/image/upload" and body["api_key"] == "key123"
++    expect = hashlib.sha1(f"public_id=playsphere/{mid}&timestamp={body['timestamp']}s3cret".encode()).hexdigest()
++    assert body["signature"] == expect and "s3cret" not in str(body) and files["file"][1] == PNG
++
++
++@pytest.mark.parametrize("how", ["network", "refused"])
++def test_cloudinary_down_falls_back_to_the_database(env, cloud, how):
++    if how == "network":
++        cloud.fail_upload = "network"
++    else:
++        cloud.status = 401
++    with env["S"]() as s:
++        url = save_media(s, env["uid"], PNG, "a.png"); s.commit()
++        mid = url[7:].split(".")[0]
++        assert s.get(MediaFile, mid).data == PNG and s.get(CloudMedia, mid) is None      # the upload is not lost
++
++
++def test_media_link_redirects_to_cloudinary_and_old_files_still_work(env, cloud):
++    with env["S"]() as s:
++        url = save_media(s, env["uid"], PNG, "a.png"); s.commit()
++    r = env["c"].get(url, follow_redirects=False)
++    assert r.status_code == 302 and r.headers["location"].startswith("https://res.cloudinary.com/democloud/image/")
++    old = _legacy(env["S"], env["uid"])
++    r = env["c"].get(f"/media/{old}.png")
++    assert r.status_code == 200 and r.content == PNG
++    assert env["c"].get("/media/" + "b" * 32 + ".png").status_code == 404
++
++
++def test_deleting_a_reel_removes_its_cloudinary_files(env, cloud):
++    c = env["c"]
++    with env["S"]() as s:
++        video = save_media(s, env["uid"], b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64, "v.mp4"); cover = save_media(s, env["uid"], PNG, "c.png")
++        r = Reel(user_id=env["uid"], caption="x", media_url=video, allow_download=True); s.add(r); s.flush()
++        s.add(ReelMeta(reel_id=r.id, cover_url=cover)); s.commit(); rid = r.id
++    assert c.delete(f"/api/v1/reels/{rid}", headers={"X-User": env["uid"]}).status_code == 200
++    with env["S"]() as s:
++        assert s.query(CloudMedia).count() == 0 and s.query(MediaFile).count() == 0
++        assert {q.resource_type for q in s.query(CloudDeleteQueue).all()} == {"video", "image"}
++        cloud.calls.clear()
++        assert cloud_media.run_delete_queue(s) == {"deleted": 2, "failed": 0}
++        assert s.query(CloudDeleteQueue).count() == 0
++    assert sorted(u.split("/")[-2] for u, *_ in cloud.calls) == ["image", "video"] and all(u.endswith("/destroy") for u, *_ in cloud.calls)
++    assert all("signature" in b and "s3cret" not in str(b) for _, b, _f in cloud.calls)
++
++
++def test_failed_deletes_are_retried_then_dropped(env, cloud):
++    with env["S"]() as s:
++        s.add(CloudDeleteQueue(public_id="playsphere/zzz", resource_type="image")); s.commit()
++        cloud.fail_destroy = True
++        assert cloud_media.run_delete_queue(s) == {"deleted": 0, "failed": 1}
++        assert s.get(CloudDeleteQueue, "playsphere/zzz").attempts == 1                  # kept for the next run
++        cloud.fail_destroy = False
++        assert cloud_media.run_delete_queue(s)["deleted"] == 1 and s.query(CloudDeleteQueue).count() == 0
++        s.add(CloudDeleteQueue(public_id="playsphere/old", resource_type="image", attempts=cloud_media.MAX_DELETE_ATTEMPTS - 1)); s.commit()
++        cloud.fail_destroy = True
++        cloud_media.run_delete_queue(s)
++        assert s.query(CloudDeleteQueue).count() == 0                                   # gave up after the limit
++
++
++def _migrate_module():
++    spec = importlib.util.spec_from_file_location("mig", Path(__file__).resolve().parents[1] / "scripts" / "migrate_media_to_cloudinary.py")
++    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
++    return m
++
++
++def test_migration_moves_old_files_safely_and_can_be_rerun(env, cloud):
++    mig = _migrate_module()
++    ids = [_legacy(env["S"], env["uid"], PNG, c * 32) for c in "123"]
++    with env["S"]() as s:
++        assert mig.migrate(s, dry_run=True, log=lambda *_: None)["found"] == 3
++        assert s.query(CloudMedia).count() == 0 and s.get(MediaFile, ids[0]).data == PNG        # a dry run changes nothing
++        assert not cloud.calls
++        calls = {"n": 0}
++        real = cloud.post
++        def flaky(url, **kw):
++            if url.endswith("/upload"):
++                calls["n"] += 1
++                if calls["n"] == 2:
++                    raise requests.ConnectionError("blip")
++            return real(url, **kw)
++        requests.post = flaky
++        res = mig.migrate(s, log=lambda *_: None)
++        assert res == {"found": 3, "moved": 2, "failed": 1}
++        failed = [i for i in ids if s.get(CloudMedia, i) is None]
++        assert len(failed) == 1 and s.get(MediaFile, failed[0]).data == PNG                      # not emptied unless confirmed
++        assert all(s.get(MediaFile, i).data == b"" for i in ids if i not in failed)
++        res = mig.migrate(s, log=lambda *_: None)                                                # re-run picks up only the failed one
++        assert res == {"found": 1, "moved": 1, "failed": 0}
++        assert mig.migrate(s, log=lambda *_: None)["found"] == 0
++    assert env["c"].get(f"/media/{ids[0]}.png", follow_redirects=False).status_code == 302      # same link as before
