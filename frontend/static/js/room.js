@@ -92,9 +92,9 @@ function renderRoomCodeBanner(room) {
 
   document.getElementById("shareRoomBtn")?.addEventListener("click", async () => {
     const link = `${location.origin}/join?code=${room.code}`;
-    const text = `Join my PlaySphere room! 🎮 Code: ${room.code}\n${link}`;
+    const text = `Join my Zuno room! 🎮 Code: ${room.code}\n${link}`;
     if (navigator.share) {
-      try { await navigator.share({ title: "PlaySphere Room", text, url: link }); }
+      try { await navigator.share({ title: "Zuno Room", text, url: link }); }
       catch {}
     } else {
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
@@ -209,10 +209,10 @@ function setupShareResult(winnerName, gameName) {
 
   shareDiv.classList.remove("hidden");
   shareBtn.onclick = async () => {
-    const text = `I just beat ${winnerName} in ${gameName} on PlaySphere! 🏆\n\nThink you can beat me?`;
+    const text = `I just beat ${winnerName} in ${gameName} on Zuno! 🏆\n\nThink you can beat me?`;
     const url = `${location.origin}/login`;
     if (navigator.share) {
-      try { await navigator.share({ title: "PlaySphere Result", text, url }); } catch (err) {}
+      try { await navigator.share({ title: "Zuno Result", text, url }); } catch (err) {}
     } else {
       await navigator.clipboard.writeText(`${text}\n${url}`);
       alert("Result copied! Go paste it in your group chat.");

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#020B0C" />
+<title>Search · Zuno</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+</head>
+<body data-z-shell>
+  <header class="z-top"><div class="z-top-in">
+    <a class="z-icon-btn" href="/home" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a><input id="q" class="z-input" placeholder="Search people and videos" autocomplete="off" style="border-radius:999px;padding:10px 16px">
+    <div style="margin-left:auto;display:flex;gap:2px;align-items:center"></div>
+  </div></header>
+
+  <main class="z-page">
+    <div style="display:flex;gap:8px;margin-bottom:14px">
+      <button class="z-chip is-on" data-tab="people">People</button>
+      <button class="z-chip" data-tab="videos">Videos</button>
+    </div>
+    <div id="out"></div>
+  </main>
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import { esc, avatar, nameWithBadge, isLoggedIn, count } from "/static/js/shell.js";
+    import { emptyState, errorState } from "/static/js/feed.js";
+    if (!isLoggedIn()) location.href = "/login";
+    const out = document.getElementById("out"), q = document.getElementById("q");
+    let tab = "people", t = null, seq = 0;
+    const hint = () => { out.innerHTML = emptyState("🔎", tab === "people" ? "Find people" : "Find videos", tab === "people" ? "Search by username." : "Search captions and #hashtags."); };
+    async function run() {
+      const term = q.value.trim(); if (!term) return hint();
+      const my = ++seq;
+      out.innerHTML = [1,2,3].map(() => '<div class="z-skel" style="height:60px;margin-bottom:10px"></div>').join("");
+      try {
+        if (tab === "people") {
+          const rows = await api.searchUsers(term); if (my !== seq) return;
+          out.innerHTML = rows.length ? '<div class="z-card" style="overflow:hidden">' + rows.map((u) =>
+            `<a class="z-row" href="/user?id=${esc(u.id)}" style="text-decoration:none;color:inherit;border-radius:0;border-bottom:1px solid rgb(var(--z-row))">${avatar(u, 44)}<span><span class="t block">${nameWithBadge(u)}</span><span class="s block">Level ${u.profile?.level ?? u.level ?? 1}</span></span></a>`).join("") + "</div>"
+            : emptyState("🙈", "No one found", "Check the spelling and try again.");
+        } else {
+          const r = await api.get("/reels/search?limit=40&q=" + encodeURIComponent(term)); if (my !== seq) return;
+          const rows = Array.isArray(r) ? r : (r.reels || []);
+          out.innerHTML = rows.length ? '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + rows.map((v) =>
+            `<a href="/r/${esc(v.id)}" style="position:relative;display:block;aspect-ratio:9/14;border-radius:14px;overflow:hidden;background:#000"><video src="${esc(v.media_url)}#t=0.1" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;left:8px;bottom:6px;color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 4px #000">▶ ${count(v.views)}</span></a>`).join("") + "</div>"
+            : emptyState("🎞️", "No videos found", "Try a different word or hashtag.");
+        }
+      } catch (e) { out.innerHTML = errorState(e.message); document.getElementById("zRetry").onclick = run; }
+    }
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 300); });
+    document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+      tab = b.dataset.tab; document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("is-on", x === b)); run();
+    }));
+    hint(); q.focus();
+  </script>
+</body>
+</html>

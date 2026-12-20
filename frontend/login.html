@@ -3,131 +3,140 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>PlaySphere — Where players meet, chat, and compete</title>
+<meta name="theme-color" content="#010B0C" />
+<title>Zuno · Chat · Connect · Play · Share</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
 <script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = {
-    theme: {
-      extend: {
-        colors: { brand: { 500: '#7c3aed', 600: '#6d28d9', 700: '#5b21b6' } },
-        fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
-      },
-    },
-  };
-</script>
+<script src="/static/js/zuno-theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+<style>
+  .hero-logo { width: min(100%, 420px); aspect-ratio: 1; object-fit: contain;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent), linear-gradient(to bottom, transparent, #000 8%, #000 92%, transparent);
+    -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent), linear-gradient(to bottom, transparent, #000 8%, #000 92%, transparent); mask-composite: intersect; }
+  .seg { display:flex; padding:4px; gap:4px; border-radius:16px; background: rgb(var(--z-surface)); border:1px solid rgb(var(--z-line)); }
+  .seg button { flex:1; min-height:42px; border-radius:12px; font-weight:700; font-size:14px; color: rgb(var(--z-muted)); transition: all .15s ease; }
+</style>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased">
+<body class="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased z-glow">
 
-  <div class="pointer-events-none fixed inset-0 overflow-hidden">
-    <div class="absolute -top-40 -left-40 h-96 w-96 rounded-full bg-brand-700/30 blur-3xl"></div>
-    <div class="absolute -bottom-40 -right-40 h-96 w-96 rounded-full bg-fuchsia-700/20 blur-3xl"></div>
-  </div>
+  <div class="relative mx-auto max-w-6xl px-5 sm:px-8 min-h-screen grid md:grid-cols-2 items-center gap-6 md:gap-12 py-8" style="z-index:1">
 
-  <div class="relative">
-    <header class="mx-auto max-w-6xl px-4 sm:px-6 py-4 sm:py-6 flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <div class="h-9 w-9 rounded-xl bg-brand-600 grid place-items-center font-extrabold">P</div>
-       <a href="/" class="text-sm text-slate-400 hover:text-white">← Back to home</a>
+    <!-- brand side -->
+    <section class="text-center md:text-left z-fade-up">
+      <a href="/" class="inline-flex items-center gap-3 mb-2 md:mb-6" style="text-decoration:none;color:inherit">
+        <img class="z-mark" src="/static/img/zuno_icon.png" alt=""><span class="z-brand-text text-xl">Zuno</span>
+      </a>
+      <div class="flex justify-center md:justify-start">
+        <img class="hero-logo" src="/static/img/zuno_logo.png" alt="Zuno Chat logo">
       </div>
-      <div class="text-xs sm:text-sm text-slate-400">MVP v0.1</div>
-    </header>
+      <p class="mt-2 tracking-widest text-sm" style="color:rgb(var(--z-muted))">Chat · Connect · Play · Share</p>
+      <ul class="hidden md:grid mt-6 gap-2 text-sm" style="color:rgb(var(--z-muted))">
+        <li>💬 Chat, call and share status with friends</li>
+        <li>🎬 Reels, stories and celebrity posts</li>
+        <li>🎮 Chess, Ludo, tournaments and rewards</li>
+        <li>🪙 Zuno Coins and Premium themes</li>
+      </ul>
+    </section>
 
-    <main class="mx-auto max-w-6xl px-4 sm:px-6 pb-16 sm:pb-20">
-      <div class="grid md:grid-cols-2 gap-8 md:gap-10 items-center mt-4 md:mt-16">
-
-        <section>
-          <span class="inline-block text-[10px] sm:text-xs font-semibold uppercase tracking-widest text-brand-500 bg-brand-500/10 px-3 py-1 rounded-full">
-            Social · Real-time · Competitive
-          </span>
-          <h1 class="mt-4 sm:mt-5 text-3xl sm:text-4xl md:text-5xl font-extrabold leading-tight">
-            Meet players. <span class="text-brand-500">Chat.</span> Challenge. Win.
-          </h1>
-          <p class="mt-3 sm:mt-4 text-sm sm:text-base text-slate-400 leading-relaxed">
-            A virtual lobby where you walk in, see who's online, and start a game in seconds.
-            No downloads. Just play.
-          </p>
-          <ul class="mt-5 sm:mt-6 space-y-2 text-xs sm:text-sm text-slate-300">
-            <li>🎮 Dice, Ludo, and more games coming</li>
-            <li>💬 Real-time chat and challenges</li>
-            <li>🏆 Leaderboards, XP, and achievements</li>
-            <li>🪙 PlayCoins — the in-game currency</li>
-          </ul>
-        </section>
-
-        <section class="rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur p-4 sm:p-6 shadow-2xl">
-          <div class="flex gap-2 mb-4 sm:mb-6">
-            <button id="tabLogin" class="flex-1 rounded-lg px-4 py-2 text-sm font-semibold bg-brand-600">Log in</button>
-            <button id="tabRegister" class="flex-1 rounded-lg px-4 py-2 text-sm font-semibold bg-slate-800 text-slate-300">Create account</button>
-          </div>
-
-          <form id="loginForm" class="space-y-3 sm:space-y-4">
-            <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Email</label>
-              <input name="email" type="email" required autocomplete="email"
-                class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Password</label>
-              <input name="password" type="password" required autocomplete="current-password"
-                class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500" />
-            </div>
-            <button type="submit" class="w-full rounded-lg bg-brand-600 hover:bg-brand-700 transition px-4 py-2.5 text-sm font-semibold">Log in</button>
-          </form>
-
-                    <form id="registerForm" class="space-y-3 sm:space-y-4 hidden">
-            <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Username</label>
-              <input name="username" type="text" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+"
-                autocomplete="username"
-                class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500" />
-            </div>
-            <div id="refField" class="hidden">
-              <label class="block text-xs font-medium text-emerald-400 mb-1">
-                🎁 Referral code (from a friend — gives you 500 PlayCoins!)
-              </label>
-              <input name="ref_code" type="text" maxlength="16" placeholder="ABC12345"
-                class="w-full rounded-lg bg-emerald-500/10 border border-emerald-500/40 px-3 py-2.5 text-sm font-mono uppercase focus:outline-none focus:border-emerald-500" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Email</label>
-              <input name="email" type="email" required autocomplete="email"
-                class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Password (min 8)</label>
-              <input name="password" type="password" required minlength="8" autocomplete="new-password"
-                class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500" />
-            </div>
-            <button type="submit" class="w-full rounded-lg bg-brand-600 hover:bg-brand-700 transition px-4 py-2.5 text-sm font-semibold">Create account</button>
-          </form>
-
-          <p id="authMsg" class="mt-3 sm:mt-4 text-sm hidden"></p>
-        </section>
+    <!-- auth card -->
+    <section class="z-card z-fade-up" style="padding:20px;animation-delay:.1s">
+      <div class="seg mb-5">
+        <button id="tabLogin" type="button" class="bg-brand-600 text-white">Log in</button>
+        <button id="tabRegister" type="button">Get started</button>
       </div>
-    </main>
 
-    <footer class="mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8 text-xs text-slate-500 border-t border-slate-900">
-      © 2026 PlaySphere · Virtual currency only, no real-money gambling.
-    </footer>
+      <form id="loginForm" class="grid gap-4">
+        <div><label class="z-label" for="le">Email</label>
+          <input id="le" name="email" type="email" required autocomplete="email" class="z-input" placeholder="you@example.com" /></div>
+        <div><label class="z-label" for="lp">Password</label>
+          <div style="position:relative"><input id="lp" name="password" type="password" required autocomplete="current-password" class="z-input" style="padding-right:64px" />
+            <button type="button" data-peek class="z-sub" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:12px;font-weight:700">Show</button></div></div>
+        <button type="submit" class="z-btn z-btn-block">Log in</button>
+        <button type="button" id="forgotBtn" class="text-center text-sm font-semibold" style="color:rgb(var(--z-brand-light))">Forgot password?</button>
+      </form>
+
+      <form id="registerForm" class="grid gap-4 hidden">
+        <div><label class="z-label" for="ru">Username</label>
+          <input id="ru" name="username" type="text" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" autocomplete="username" class="z-input" placeholder="letters, numbers, _" /></div>
+        <div><label class="z-label" for="re">Email</label>
+          <input id="re" name="email" type="email" required autocomplete="email" class="z-input" /></div>
+        <div id="codeField" class="hidden">
+          <label class="z-label" for="rc">Email code</label>
+          <div class="flex gap-2"><input id="rc" name="email_code" type="text" inputmode="numeric" maxlength="8" class="z-input" placeholder="123456" />
+            <button type="button" id="sendCode" class="z-btn z-btn-ghost" style="white-space:nowrap">Send code</button></div>
+        </div>
+        <div><label class="z-label" for="rp">Password (min 8)</label>
+          <input id="rp" name="password" type="password" required minlength="8" autocomplete="new-password" class="z-input" /></div>
+        <div><label class="z-label" for="rd">Date of birth <span style="font-weight:400">(you must be 13 or older)</span></label>
+          <input id="rd" name="date_of_birth" type="date" class="z-input" /></div>
+        <div id="refField" class="hidden">
+          <label class="z-label" style="color:rgb(var(--z-green))">🎁 Referral code (gives you 500 coins)</label>
+          <input name="ref_code" type="text" maxlength="16" placeholder="ABC12345" class="z-input uppercase font-mono" style="border-color:rgb(var(--z-green) / .5)" />
+        </div>
+        <button type="submit" class="z-btn z-btn-block">Create account</button>
+      </form>
+
+      <p id="authMsg" class="mt-4 text-sm hidden"></p>
+    </section>
   </div>
 
   <script type="module" src="/static/js/auth.js"></script>
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import { openSheet, toast } from "/static/js/shell.js";
+    const $ = (id) => document.getElementById(id);
 
-    <script type="module">
-    // Auto-fill referral code from URL ?ref=CODE
-    const params = new URLSearchParams(location.search);
-    const ref = params.get("ref");
+    // show/hide password
+    document.querySelector("[data-peek]").addEventListener("click", (e) => {
+      const i = $("lp"); const show = i.type === "password"; i.type = show ? "text" : "password"; e.currentTarget.textContent = show ? "Hide" : "Show";
+    });
+
+    // referral code from ?ref=CODE
+    const ref = new URLSearchParams(location.search).get("ref");
+    if (new URLSearchParams(location.search).get("signup")) $("tabRegister").click();
     if (ref) {
-      const field = document.getElementById("refField");
-      const input = field && field.querySelector("input[name=ref_code]");
-      if (field) field.classList.remove("hidden");
-      if (input) input.value = ref.toUpperCase();
-      // Auto-switch to register tab
-      const regTab = document.getElementById("tabRegister");
-      if (regTab) regTab.click();
+      const field = $("refField"); const input = field.querySelector("input[name=ref_code]");
+      field.classList.remove("hidden"); input.value = ref.toUpperCase();
+      $("tabRegister").click();
     }
+
+    // Email codes (only when the server has an email provider set up)
+    let emailCodes = false;
+    fetch("/api/v1/auth/config").then((r) => r.json()).then((c) => {
+      emailCodes = !!c.email_codes;
+      $("codeField").classList.toggle("hidden", !emailCodes);
+      $("rc").required = emailCodes;
+    }).catch(() => {});
+    $("sendCode").addEventListener("click", async (e) => {
+      const email = $("re").value.trim();
+      if (!email) return toast("Enter your email first.");
+      e.currentTarget.disabled = true;
+      try { await fetch("/api/v1/auth/email/send-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) })
+        .then(async (r) => { if (!r.ok) throw new Error((await r.json()).detail || "Could not send the code"); });
+        toast("Code sent. Check your inbox."); }
+      catch (er) { toast(er.message); }
+      setTimeout(() => (e.currentTarget.disabled = false), 30000);
+    });
+
+    // Forgot password: email -> code + new password
+    $("forgotBtn").addEventListener("click", () => {
+      const s = openSheet(`<div style="padding:4px 16px 12px">
+        <h3 style="font-weight:800;font-size:18px;margin-bottom:4px">Reset your password</h3>
+        <p class="z-sub" style="margin-bottom:12px">We will email you a code.</p>
+        <div id="fpA" class="grid gap-3"><input id="fpEmail" type="email" class="z-input" placeholder="Email"><button id="fpSend" class="z-btn z-btn-block">Send code</button></div>
+        <div id="fpB" class="grid gap-3 hidden"><input id="fpCode" class="z-input" placeholder="Code" inputmode="numeric"><input id="fpPw" type="password" class="z-input" placeholder="New password (min 8)"><button id="fpGo" class="z-btn z-btn-block">Save new password</button></div>
+        <p id="fpErr" class="z-error hidden" style="margin-top:12px"></p></div>`, { center: true });
+      const err = (m) => { const e = s.el.querySelector("#fpErr"); e.textContent = m; e.classList.toggle("hidden", !m); };
+      const post = async (path, body) => { const r = await fetch("/api/v1/auth" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong"); return d; };
+      s.el.querySelector("#fpSend").onclick = async () => { err(""); try { await post("/password/forgot", { email: s.el.querySelector("#fpEmail").value.trim() });
+        s.el.querySelector("#fpA").classList.add("hidden"); s.el.querySelector("#fpB").classList.remove("hidden"); } catch (e) { err(e.message); } };
+      s.el.querySelector("#fpGo").onclick = async () => { err(""); try { await post("/password/reset", { email: s.el.querySelector("#fpEmail").value.trim(), code: s.el.querySelector("#fpCode").value.trim(), new_password: s.el.querySelector("#fpPw").value });
+        s.close(); toast("Password updated. You can log in now."); } catch (e) { err(e.message); } };
+    });
   </script>
 </body>
 </html>

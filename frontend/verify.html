@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#020B0C" />
+<title>Get verified · Zuno</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+<style>
+  .steps { display:flex; gap:6px; margin:4px 0 18px; }
+  .steps i { flex:1; height:5px; border-radius:5px; background:rgb(var(--z-line)); }
+  .steps i.on { background:rgb(var(--z-cyan)); }
+  .doc { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; background:rgb(var(--z-surface2)); border:1px solid rgb(var(--z-line)); font-size:14px; }
+  .bar { height:10px; border-radius:10px; background:rgb(var(--z-surface2)); overflow:hidden; }
+  .bar > div { height:100%; border-radius:10px; background:linear-gradient(90deg, rgb(var(--z-cyan)), rgb(var(--z-brand))); transition:width .6s ease; }
+  .big-badge { width:84px; height:84px; margin:0 auto 12px; color:#3B9BFF; filter:drop-shadow(0 0 18px rgba(59,155,255,.55)); }
+  textarea.z-input { resize:vertical; }
+</style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased z-glow">
+  <header class="z-top"><div class="z-top-in" style="max-width:640px">
+    <a href="/" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit"><img class="z-mark" src="/static/img/zuno_icon.png" alt=""><span class="z-brand-text" style="font-size:20px">Zuno</span></a>
+    <span class="z-chip" style="cursor:default;margin-left:6px">Verification</span>
+    <button id="signout" class="z-btn z-btn-ghost z-btn-sm hidden" style="margin-left:auto">Sign out</button>
+  </div></header>
+
+  <main class="z-page" style="max-width:640px"><div id="view"></div></main>
+
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import { esc, toast, verifiedBadge } from "/static/js/shell.js";
+
+    const $ = (id) => document.getElementById(id);
+    const view = $("view");
+    const FEE = (c) => "$" + (c / 100).toFixed(2);
+    const CATS = { public_figure: "Public figure", content_creator: "Content creator", influencer: "Influencer", business: "Business", other_notable: "Other notable" };
+    let me = null, st = null, step = null;
+
+    const card = (inner, extra = "") => `<section class="z-card z-fade-up" style="padding:20px;margin-bottom:16px;${extra}">${inner}</section>`;
+    const err = (m) => `<p class="z-error" style="margin-top:12px">${esc(m)}</p>`;
+    const stepsBar = (n) => `<div class="steps">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</div>`;
+
+    // ---------------------------------------------------------------- sign in
+    function renderSignIn(msg = "") {
+      $("signout").classList.add("hidden");
+      view.innerHTML = card(`
+        <div style="text-align:center;margin-bottom:14px"><svg class="big-badge" style="width:64px;height:64px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1l2.4 2.1 3.2-.3 1.1 3 2.8 1.6-.9 3.1.9 3.1-2.8 1.6-1.1 3-3.2-.3L12 23l-2.4-2.1-3.2.3-1.1-3-2.8-1.6.9-3.1-.9-3.1 2.8-1.6 1.1-3 3.2.3z"/><path d="M10.5 15.5l-3-3 1.4-1.4 1.6 1.6 4.6-4.6 1.4 1.4z" fill="#fff"/></svg>
+          <h1 class="z-title" style="font-size:24px">Get verified on Zuno</h1>
+          <p class="z-sub" style="margin-top:6px">Sign in with your Zuno account to continue.</p></div>
+        <form id="si" class="grid gap-3">
+          <div><label class="z-label" for="e">Email</label><input id="e" type="email" required autocomplete="email" class="z-input"></div>
+          <div><label class="z-label" for="p">Password</label><input id="p" type="password" required autocomplete="current-password" class="z-input"></div>
+          <button class="z-btn z-btn-block" type="submit">Sign in</button>
+        </form>${msg ? err(msg) : ""}
+        <p class="z-sub" style="margin-top:14px;text-align:center">No account yet? <a href="/login?signup=1" style="color:rgb(var(--z-brand-light));font-weight:700">Create one</a></p>`);
+      $("si").onsubmit = async (e) => {
+        e.preventDefault(); const b = e.submitter; b.classList.add("is-loading");
+        try { const r = await api.login({ email: $("e").value.trim(), password: $("p").value }); api.saveToken(r.access_token); boot(); }
+        catch (x) { renderSignIn(x.message || "Sign-in failed"); }
+      };
+    }
+
+    // ---------------------------------------------------------------- pieces
+    function gateCard() {
+      const pct = Math.min(100, Math.round((st.followers / st.min_followers) * 100));
+      return card(`
+        <div style="text-align:center"><div style="font-size:44px">🔒</div>
+        <h2 class="z-title" style="font-size:22px;margin-top:6px">You can't apply yet</h2>
+        <p style="margin-top:8px">${esc(st.followers_note)}</p></div>
+        <div style="margin-top:18px"><div class="bar"><div style="width:${pct}%"></div></div>
+          <div class="z-sub" style="display:flex;justify-content:space-between;margin-top:6px;font-size:13px"><span>${st.followers.toLocaleString()} followers</span><span>${st.min_followers.toLocaleString()} needed</span></div></div>
+        <p class="z-sub" style="margin-top:16px">Keep posting reels and stories to grow your audience, then come back. Partners and well-known accounts can also be verified directly by the Zuno team.</p>
+        <a class="z-btn z-btn-outline z-btn-block" style="margin-top:14px" href="/home">Back to Zuno</a>`);
+    }
+
+    function approvedCard(a) {
+      return card(`<div style="text-align:center">
+        <svg class="big-badge" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1l2.4 2.1 3.2-.3 1.1 3 2.8 1.6-.9 3.1.9 3.1-2.8 1.6-1.1 3-3.2-.3L12 23l-2.4-2.1-3.2.3-1.1-3-2.8-1.6.9-3.1-.9-3.1 2.8-1.6 1.1-3 3.2.3z"/><path d="M10.5 15.5l-3-3 1.4-1.4 1.6 1.6 4.6-4.6 1.4 1.4z" fill="#fff"/></svg>
+        <h2 class="z-title" style="font-size:24px">You're verified</h2>
+        <p class="z-sub" style="margin-top:6px">@${esc(me.username)} ${verifiedBadge()} now shows the blue badge everywhere on Zuno.</p>
+        ${a.free_grant ? `<p class="z-sub" style="margin-top:10px">This badge was given to you by the Zuno team.</p>` : ""}
+        <a class="z-btn z-btn-block" style="margin-top:18px" href="/home">Back to Zuno</a></div>`);
+    }
+
+    function formCard(a) {
+      a = a || {};
+      return card(`${stepsBar(1)}<h2 class="z-title" style="font-size:20px;margin-bottom:4px">Your details</h2>
+        <p class="z-sub" style="margin-bottom:14px">Tell us who you are. Only our review team can see this.</p>
+        <form id="appForm" class="grid gap-3">
+          <div><label class="z-label">Full legal name</label><input name="full_name" class="z-input" required maxlength="120" value="${esc(a.full_name || "")}"></div>
+          <div><label class="z-label">Username</label><input class="z-input" value="@${esc(me.username)}" disabled></div>
+          <div><label class="z-label">Account category</label><select name="category" class="z-input" required>
+            <option value="">Choose one</option>${Object.entries(CATS).map(([k, l]) => `<option value="${k}" ${a.category === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div><label class="z-label">Why should this account be verified? (20+ characters)</label><textarea name="reason" rows="4" class="z-input" required minlength="20" maxlength="2000">${esc(a.reason || "")}</textarea></div>
+          <div><label class="z-label">Website (optional)</label><input name="website" type="url" class="z-input" placeholder="https://" value="${esc(a.website || "")}"></div>
+          <div><label class="z-label">Social links (optional, one per line, up to 8)</label><textarea name="links" rows="3" class="z-input" placeholder="https://instagram.com/you">${esc((a.social_links || []).join("\n"))}</textarea></div>
+          <div><label class="z-label">Anything else? (optional)</label><textarea name="notes" rows="2" class="z-input" maxlength="2000">${esc(a.notes || "")}</textarea></div>
+          <div id="formErr"></div>
+          <button class="z-btn z-btn-block" type="submit">Save and continue</button>
+        </form>`);
+    }
+
+    function docsCard(a) {
+      const docs = a.documents || [];
+      return card(`${stepsBar(2)}<h2 class="z-title" style="font-size:20px;margin-bottom:4px">Proof of identity</h2>
+        <p class="z-sub" style="margin-bottom:14px">Upload up to 5 files (JPG, PNG, WebP or PDF, 8 MB each): a government ID plus anything that shows you are notable, such as press links or a business page. Files are private and removed after review.</p>
+        <div id="docList" class="grid gap-2">${docs.map((d) => `<div class="doc"><span>📄</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.name)}</span><span class="z-sub" style="font-size:12px">${Math.max(1, Math.round(d.size / 1024))} KB</span><button class="z-icon-btn" data-deldoc="${esc(d.id)}" style="width:30px;height:30px" aria-label="Remove">✕</button></div>`).join("") || '<p class="z-sub">No files yet.</p>'}</div>
+        <label class="z-btn z-btn-ghost z-btn-block" style="margin-top:12px;cursor:pointer">⬆️ Add a file<input id="docFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden></label>
+        <div id="docErr"></div>
+        <div style="display:flex;gap:10px;margin-top:14px"><button class="z-btn z-btn-ghost" id="backForm">Back</button><button class="z-btn" style="flex:1" id="toPay" ${docs.length ? "" : "disabled"}>Continue</button></div>`);
+    }
+
+    function payCard(a) {
+      return card(`${stepsBar(3)}<h2 class="z-title" style="font-size:20px;margin-bottom:4px">Pay the verification fee</h2>
+        <p class="z-sub" style="margin-bottom:14px">A one-time fee of <b style="color:rgb(var(--z-text))">${FEE(st.fee_cents)} ${esc(st.currency)}</b> covers the manual review. If we can't approve your account, the team will tell you why.</p>
+        <dl style="display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin-bottom:14px"><dt class="z-sub">Name</dt><dd>${esc(a.full_name)}</dd><dt class="z-sub">Category</dt><dd>${esc(CATS[a.category] || a.category)}</dd><dt class="z-sub">Files</dt><dd>${(a.documents || []).length}</dd></dl>
+        ${st.payments_enabled ? `<div id="methods" class="grid gap-2"></div>` : `<p class="z-error">Payments are not switched on yet. Please check back soon.</p>`}
+        <div id="payErr"></div>
+        <button class="z-btn z-btn-ghost" id="backDocs" style="margin-top:12px">Back</button>`);
+    }
+
+    function reviewCard(a) {
+      return card(`<div style="text-align:center"><div style="font-size:44px">🕒</div><h2 class="z-title" style="font-size:22px;margin-top:6px">We're reviewing your application</h2>
+        <p class="z-sub" style="margin-top:8px">Payment received. A member of the Zuno team is checking your details. You will get a notification here and in the app when there is a decision.</p></div>
+        <div class="z-card" style="padding:14px;margin-top:16px;background:rgb(var(--z-surface2))"><div class="z-sub" style="font-size:12px">Application</div><div style="font-weight:700">${esc(a.full_name)} · ${esc(CATS[a.category] || a.category)}</div></div>
+        <button class="z-btn z-btn-ghost z-btn-block" id="refresh" style="margin-top:14px">Refresh status</button>`);
+    }
+
+    function moreInfoCard(a) {
+      return card(`<h2 class="z-title" style="font-size:20px">We need a little more</h2>
+        <p class="z-card" style="padding:12px;margin-top:10px;background:rgb(var(--z-tint))">${esc(a.info_request || "Please add more detail.")}</p>`) ;
+    }
+
+    function endedCard(a) {
+      const revoked = a.status === "revoked";
+      const retry = st.can_apply && st.eligible;
+      return card(`<div style="text-align:center"><div style="font-size:44px">${revoked ? "⚠️" : "✖️"}</div>
+        <h2 class="z-title" style="font-size:22px;margin-top:6px">${revoked ? "Your badge was removed" : "Your application wasn't approved"}</h2></div>
+        ${a.rejection_reason ? `<p class="z-card" style="padding:12px;margin-top:12px;background:rgb(var(--z-tint))">${esc(a.rejection_reason)}</p>` : ""}
+        ${retry ? `<button class="z-btn z-btn-block" id="again" style="margin-top:14px">Apply again</button>` : ""}`);
+    }
+
+    // ---------------------------------------------------------------- flow
+    async function load() { st = await api.get("/verification/status"); }
+
+    function render() {
+      $("signout").classList.remove("hidden");
+      const a = st.application, s = st.status;
+      if (new URLSearchParams(location.search).get("paid") && s === "payment_pending") {
+        view.innerHTML = card(`<div style="text-align:center"><div class="z-skel" style="height:14px;width:60%;margin:0 auto 10px"></div><p class="z-sub">Confirming your payment…</p></div>`); return;
+      }
+      if (s === "approved") return (view.innerHTML = approvedCard(a));
+      if (s === "under_review") { view.innerHTML = reviewCard(a); $("refresh").onclick = refresh; return; }
+
+      if (s === "not_applied" || s === "rejected" || s === "revoked") {
+        if (!st.eligible && st.can_apply) { view.innerHTML = (a && s !== "not_applied" ? endedCard(a) : "") + gateCard(); return; }
+        if (s !== "not_applied" && step !== "form") { view.innerHTML = endedCard(a); const b = $("again"); if (b) b.onclick = () => { step = "form"; render(); }; return; }
+        view.innerHTML = formCard(s === "not_applied" ? null : a); wireForm(); return;
+      }
+      // payment_pending or more_info_required: editable
+      if (s === "more_info_required" && step !== "docs" && step !== "form") step = "docs";
+      if (!step) step = a && (a.documents || []).length ? "pay" : "docs";
+      if (step === "form") { view.innerHTML = formCard(a); wireForm(); return; }
+      if (step === "docs" || s === "more_info_required") {
+        view.innerHTML = (s === "more_info_required" ? moreInfoCard(a) : "") + docsCard(a); wireDocs(a); return;
+      }
+      view.innerHTML = payCard(a); wirePay(a);
+    }
+
+    function wireForm() {
+      $("appForm").onsubmit = async (e) => {
+        e.preventDefault(); const f = new FormData($("appForm")); const b = e.submitter; b.classList.add("is-loading"); $("formErr").innerHTML = "";
+        try {
+          await api.post("/verification/applications", {
+            full_name: f.get("full_name"), username: me.username, category: f.get("category"), reason: f.get("reason"),
+            website: f.get("website") || "", social_links: String(f.get("links") || "").split("\n").map((x) => x.trim()).filter(Boolean), notes: f.get("notes") || "",
+          });
+          await load(); step = "docs"; render();
+        } catch (x) { $("formErr").innerHTML = err(x.message); b.classList.remove("is-loading"); }
+      };
+    }
+
+    function wireDocs(a) {
+      const id = a.id;
+      $("backForm") && ($("backForm").onclick = () => { step = "form"; render(); });
+      $("toPay") && ($("toPay").onclick = async () => {
+        if (st.status === "more_info_required") {
+          try { await api.post(`/verification/applications/${id}/resubmit`); toast("Sent for review"); await load(); step = null; render(); } catch (x) { $("docErr").innerHTML = err(x.message); }
+        } else { step = "pay"; render(); }
+      });
+      if (st.status === "more_info_required" && $("toPay")) $("toPay").textContent = "Send for review";
+      $("docFile").onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return; $("docErr").innerHTML = "";
+        if (f.size > 8 * 1024 * 1024) { $("docErr").innerHTML = err("That file is over 8 MB."); return; }
+        try { const fd = new FormData(); fd.append("file", f); await api.upload(`/verification/applications/${id}/documents`, fd); await load(); render(); }
+        catch (x) { $("docErr").innerHTML = err(x.message); }
+      };
+      view.querySelectorAll("[data-deldoc]").forEach((b) => (b.onclick = async () => {
+        try { await api.del(`/verification/applications/${id}/documents/${b.dataset.deldoc}`); await load(); render(); } catch (x) { $("docErr").innerHTML = err(x.message); }
+      }));
+    }
+
+    async function wirePay(a) {
+      $("backDocs").onclick = () => { step = "docs"; render(); };
+      if (!st.payments_enabled) return;
+      let methods = [{ id: "card", label: "Card or Google Pay" }];
+      try { const r = await api.get("/pay/methods"); if (r.methods && r.methods.length) methods = r.methods; } catch {}
+      $("methods").innerHTML = methods.map((m) => `<button class="z-btn z-btn-block" data-m="${esc(m.id)}">Pay ${FEE(st.fee_cents)} · ${esc(m.label)}</button>`).join("");
+      $("methods").onclick = async (e) => {
+        const b = e.target.closest("[data-m]"); if (!b) return; b.classList.add("is-loading"); $("payErr").innerHTML = "";
+        try { const r = await api.post(`/verification/applications/${a.id}/pay?method=${encodeURIComponent(b.dataset.m)}`); location.href = r.checkout_url; }
+        catch (x) { $("payErr").innerHTML = err(x.message); b.classList.remove("is-loading"); }
+      };
+    }
+
+    async function refresh() {
+      try {
+        if (st.application && st.status === "payment_pending") await api.post(`/verification/applications/${st.application.id}/sync`);
+        await load(); step = null; render();
+      } catch (x) { toast(x.message); }
+    }
+
+    async function boot() {
+      view.innerHTML = card('<div class="z-skel" style="height:22px;width:50%;margin-bottom:14px"></div><div class="z-skel" style="height:90px"></div>');
+      if (!api.getToken()) return renderSignIn();
+      try { me = await api.me(); } catch { api.clearToken(); return renderSignIn("Please sign in again."); }
+      try {
+        await load();
+        // coming back from the payment page: ask the server to re-check the payment
+        if (new URLSearchParams(location.search).get("paid") && st.application) {
+          try { await api.post(`/verification/applications/${st.application.id}/sync`); await load(); } catch {}
+          history.replaceState(null, "", "/verify");
+        }
+        render();
+      } catch (x) { view.innerHTML = card(`<p class="z-error">${esc(x.message)}</p><button class="z-btn z-btn-ghost" style="margin-top:12px" onclick="location.reload()">Try again</button>`); }
+    }
+
+    $("signout").onclick = () => { api.clearToken(); step = null; renderSignIn(); };
+    boot();
+  </script>
+</body>
+</html>

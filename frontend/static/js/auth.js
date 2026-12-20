@@ -13,12 +13,8 @@ function setTab(mode) {
   loginForm.classList.toggle("hidden", !login);
   registerForm.classList.toggle("hidden", login);
 
-  tabLogin.className = login
-    ? "flex-1 rounded-lg px-4 py-2 text-sm font-semibold bg-brand-600"
-    : "flex-1 rounded-lg px-4 py-2 text-sm font-semibold bg-slate-800 text-slate-300";
-  tabRegister.className = !login
-    ? "flex-1 rounded-lg px-4 py-2 text-sm font-semibold bg-brand-600"
-    : "flex-1 rounded-lg px-4 py-2 text-sm font-semibold bg-slate-800 text-slate-300";
+  tabLogin.className = login ? "bg-brand-600 text-white" : "";
+  tabRegister.className = !login ? "bg-brand-600 text-white" : "";
 
   showMsg("");
 }
@@ -29,7 +25,7 @@ function showMsg(text, type = "error") {
     return;
   }
   authMsg.classList.remove("hidden");
-  authMsg.className = "mt-3 sm:mt-4 text-sm " + (type === "error" ? "text-red-400" : "text-emerald-400");
+  authMsg.className = "z-error mt-4 " + (type === "error" ? "" : "z-ok");
   authMsg.textContent = text;
 }
 
@@ -51,7 +47,7 @@ loginForm.addEventListener("submit", async (e) => {
     localStorage.removeItem("ps_token");
     api.saveToken(access_token);
     showMsg("Redirecting…", "success");
-    window.location.href = "/dashboard";
+    window.location.href = "/home";
   } catch (err) {
     showMsg(err.message || "Login failed");
     busy = false;
@@ -68,11 +64,13 @@ registerForm.addEventListener("submit", async (e) => {
       username: fd.get("username"),
       password: fd.get("password"),
       ref_code: (fd.get("ref_code") || "").toString().trim() || null,
+      date_of_birth: (fd.get("date_of_birth") || "").toString() || null,
+      email_code: (fd.get("email_code") || "").toString().trim() || null,
     });
     localStorage.removeItem("ps_token");
     api.saveToken(access_token);
     showMsg("Redirecting…", "success");
-    window.location.href = "/dashboard";
+    window.location.href = "/home";
   } catch (err) {
     showMsg(err.message || "Registration failed");
     busy = false;
@@ -85,7 +83,7 @@ registerForm.addEventListener("submit", async (e) => {
   if (!token) return;
   try {
     await api.me();
-    window.location.href = "/dashboard";
+    window.location.href = "/home";
   } catch {
     api.clearToken();
   }

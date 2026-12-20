@@ -53,8 +53,8 @@ def delete_document(app_id: str, doc_id: str, db: Session = Depends(get_db), me:
 
 
 @router.post("/applications/{app_id}/pay")
-def pay(app_id: str, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    return _run(svc.start_payment, db, me, app_id)
+def pay(app_id: str, method: str = "card", db: Session = Depends(get_db), me: User = Depends(get_current_user)):
+    return _run(svc.start_payment, db, me, app_id, method if method in ("card", "usdt") else "card")
 
 
 @router.post("/applications/{app_id}/sync")
@@ -71,6 +71,31 @@ def resubmit(app_id: str, db: Session = Depends(get_db), me: User = Depends(get_
 # ------------------------------------------------------------------ admin
 class DecisionIn(BaseModel):
     reason: str = ""
+
+
+class GrantIn(BaseModel):
+    username: str
+    badge_type: str
+    note: str
+
+
+@router.get("/admin/find-user")
+def admin_find_user(q: str = "", db: Session = Depends(get_db),
+                    admin: User = Depends(require_perm_user("verification.grant"))):
+    return svc.find_users_for_grant(db, q)
+
+
+@router.get("/admin/badge-types")
+def admin_badge_types(admin: User = Depends(require_perm_user("verification.grant"))):
+    from app.services.verification_rules import BADGE_TYPES
+    return list(BADGE_TYPES)
+
+
+@router.post("/admin/grant")
+def admin_grant(body: GrantIn, db: Session = Depends(get_db),
+                admin: User = Depends(require_perm_user("verification.grant", fresh=True))):
+    """Free verified badge. Only Super admin and Administrator roles, and only with a fresh 2FA code."""
+    return _run(svc.grant_free, db, admin.id, body.username, body.badge_type, body.note)
 
 
 @router.get("/admin/whoami")

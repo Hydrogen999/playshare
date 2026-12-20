@@ -212,11 +212,11 @@ async function setupShare() {
     try {
       const me = await api.me();
       const tier = me.profile.chess_tier ? me.profile.chess_tier.toUpperCase() : "BRONZE";
-      const text = `I'm playing on PlaySphere! 🎮\n\nMy Stats:\n♟️ Chess Elo: ${me.profile.elo_rating} (${tier})\n⭐ Level: ${me.profile.level}\n\nCome challenge me:`;
+      const text = `I'm playing on Zuno! 🎮\n\nMy Stats:\n♟️ Chess Elo: ${me.profile.elo_rating} (${tier})\n⭐ Level: ${me.profile.level}\n\nCome challenge me:`;
       const url = `${location.origin}/user?id=${me.id}`;
 
       if (navigator.share) {
-        await navigator.share({ title: "Challenge me on PlaySphere!", text: text, url: url });
+        await navigator.share({ title: "Challenge me on Zuno!", text: text, url: url });
       } else {
         await navigator.clipboard.writeText(`${text}\n${url}`);
         alert("Profile link copied to clipboard! Paste it in WhatsApp to challenge friends.");

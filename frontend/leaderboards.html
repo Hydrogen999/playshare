@@ -3,33 +3,31 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Leaderboards · PlaySphere</title>
+<meta name="theme-color" content="#020B0C" />
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<title>Leaderboards · Zuno</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = {
-    theme: { extend: {
-      colors: { brand: { 400: '#a78bfa', 500: '#7c3aed', 600: '#6d28d9', 700: '#5b21b6' } },
-      fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
-    } },
-  };
-</script>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
 <style>
   .rank-1 { background: linear-gradient(90deg, rgba(251,191,36,0.15), transparent); border-color: rgba(251,191,36,0.4); }
   .rank-2 { background: linear-gradient(90deg, rgba(148,163,184,0.12), transparent); border-color: rgba(148,163,184,0.35); }
   .rank-3 { background: linear-gradient(90deg, rgba(217,119,6,0.12), transparent); border-color: rgba(217,119,6,0.35); }
-  .me-row { background: linear-gradient(90deg, rgba(124,58,237,0.18), transparent); border-color: rgba(124,58,237,0.5); }
+  .me-row { background: linear-gradient(90deg, rgb(var(--z-brand) / 0.18), transparent); border-color: rgb(var(--z-brand) / 0.5); }
 </style>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased">
+<body class="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased" data-z-shell>
 
   <header class="border-b border-slate-900 sticky top-0 z-40 bg-slate-950/95 backdrop-blur">
     <div class="mx-auto max-w-5xl px-3 sm:px-6 py-3 flex items-center justify-between">
-      <a href="/dashboard" class="flex items-center gap-2">
-        <div class="h-8 w-8 rounded-lg bg-brand-600 grid place-items-center font-extrabold">P</div>
-        <span class="font-bold hidden sm:inline">PlaySphere</span>
+      <a href="/home" class="flex items-center gap-2">
+        <img class="z-mark z-mark-sm" src="/static/img/zuno_icon.png" alt="">
+        <span class="font-bold hidden sm:inline">Zuno</span>
       </a>
-      <a href="/dashboard" class="text-sm text-slate-400 hover:text-slate-100">← Back</a>
+      <a href="/home" class="text-sm text-slate-400 hover:text-slate-100">← Back</a>
     </div>
   </header>
 
@@ -78,5 +76,6 @@
   </main>
 
   <script type="module" src="/static/js/leaderboards.js"></script>
+  <script type="module" src="/static/js/shell.js"></script>
 </body>
 </html>

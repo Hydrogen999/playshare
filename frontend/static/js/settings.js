@@ -80,7 +80,7 @@ $("permBtn").addEventListener("click", async () => {
   const r = await requestPermission();
   if (r === "granted") {
     renderPermission();
-    try { new Notification("PlaySphere", { body: "🎉 Notifications enabled!" }); } catch {}
+    try { new Notification("Zuno", { body: "🎉 Notifications enabled!" }); } catch {}
   } else {
     renderPermission();
   }

@@ -331,12 +331,49 @@ function drawerUser(u) {
 }
 const VSTATUS = [["under_review", "Under review"], ["more_info_required", "More info"], ["payment_pending", "Unpaid"], ["approved", "Approved"], ["rejected", "Rejected"], ["revoked", "Revoked"]];
 const vbadge = (s) => `<span class="badge ${s === "approved" ? "b-ok" : s === "under_review" ? "b-warn" : s === "rejected" || s === "revoked" ? "b-ban" : "b-free"}">${esc(String(s).replace(/_/g, " ").toUpperCase())}</span>`;
+
+/* ---- Verify a user for free (Super admin + Administrator, fresh 2FA code) ---- */
+let grantPick = null, grantTimer = null;
+const BADGE_LABELS = { public_figure: "Public figure", content_creator: "Content creator", influencer: "Influencer", business: "Business", other_notable: "Other notable", partner: "Partner", staff: "Staff" };
+function grantCard() {
+  if (!can("verification.grant")) return "";
+  grantPick = null;
+  const opts = Object.entries(BADGE_LABELS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+  return `<div class="card" style="margin-bottom:18px"><h3>Verify a user for free</h3>
+    <div class="muted" style="margin:4px 0 12px">Skips the application, the follower minimum and the $50 fee. It is saved in the audit log and you can remove the badge later.</div>
+    <label for="gUser">Username</label><input id="gUser" type="text" autocomplete="off" placeholder="Start typing a username">
+    <div id="gResults" class="list" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:12px;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:180px"><label for="gType">Badge type</label><select id="gType">${opts}</select></div></div>
+    <label for="gNote" style="margin-top:12px">Why (required, kept in the audit log)</label><textarea id="gNote" rows="2" maxlength="200" placeholder="e.g. Official partner, meets our standard"></textarea>
+    <div class="row" style="margin-top:12px;align-items:center;gap:12px"><button class="btn good" data-grantgo="1" id="gGo" disabled>Verify user</button><span id="gPicked" class="muted"></span></div>
+    <div class="muted" style="margin-top:8px">You will be asked for a fresh two-factor code to confirm.</div></div>`;
+}
+async function grantSearch() {
+  const q = (($("gUser") || {}).value || "").trim(), box = $("gResults");
+  if (!box) return;
+  if (q.length < 2) { box.innerHTML = ""; return; }
+  try {
+    const rows = await api("/verification/admin/find-user?q=" + encodeURIComponent(q));
+    box.innerHTML = rows.length ? rows.map((u) => `<div class="it row" style="justify-content:space-between"><span><b>@${esc(u.username)}</b> <span class="muted">${Number(u.followers).toLocaleString()} followers</span> ${u.is_verified ? '<span class="badge b-ok">VERIFIED</span>' : ""}${u.is_banned ? '<span class="badge b-ban">BANNED</span>' : ""}</span>${u.is_verified || u.is_banned ? "" : `<button class="btn ghost sm" data-grantpick="${esc(u.username)}">Choose</button>`}</div>`).join("") : '<div class="muted">No match.</div>';
+  } catch (e) { box.innerHTML = '<div class="muted">' + esc(e.message) + "</div>"; }
+}
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id === "gUser") { grantPick = null; if ($("gGo")) $("gGo").disabled = true; if ($("gPicked")) $("gPicked").textContent = ""; clearTimeout(grantTimer); grantTimer = setTimeout(grantSearch, 250); }
+});
+async function grantGo() {
+  const note = (($("gNote") || {}).value || "").trim(), type = ($("gType") || {}).value;
+  if (!grantPick) return toast("Choose a user first.", "bad");
+  if (note.length < 3) return toast("Add a short note first.", "bad");
+  if (!confirm("Give @" + grantPick + " a free verified badge?")) return;
+  await api("/verification/admin/grant", { method: "POST", body: { username: grantPick, badge_type: type, note } });
+  toast("@" + grantPick + " is now verified", "ok"); return show("verification");
+}
 function viewVerification(list, status) {
   const chips = VSTATUS.map(([k, l]) => `<button class="chip ${k === status ? "on" : ""}" data-vstatus="${k}">${l}</button>`).join("");
   const rows = list.length ? list.map((a) => `<tr data-app="${esc(a.id)}"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div><div class="un">${esc(a.full_name)}</div><div class="em">@${esc(a.username)}</div></div></div></td>
       <td>${esc(a.category)}</td><td>${vbadge(a.status)}</td><td>${a.payment_status === "paid" ? '<span class="badge b-ok">PAID</span>' : '<span class="badge b-warn">' + esc((a.payment_status || "no payment").toUpperCase()) + "</span>"}</td><td class="muted">${esc(ago(a.created_at))}</td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">Nothing here.</td></tr>`;
-  return `<div class="tools"><div class="chips">${chips}</div></div><div class="tablewrap"><table><thead><tr><th>Applicant</th><th>Category</th><th>Status</th><th>Fee</th><th>Sent</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `${grantCard()}<div class="tools"><div class="chips">${chips}</div></div><div class="tablewrap"><table><thead><tr><th>Applicant</th><th>Category</th><th>Status</th><th>Fee</th><th>Sent</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function drawerApp(a) {
   const docs = a.documents.length ? a.documents.map((d) => `<div class="it row"><span>\u{1F4C4} ${esc(d.name)} <span class="muted">(${Math.round(d.size / 1024)} KB)</span></span><button class="btn ghost sm" data-doc="${esc(d.id)}">Open</button></div>`).join("") : '<div class="muted">No documents.</div>';
@@ -504,6 +541,8 @@ document.addEventListener("click", async (ev) => {
       const blob = new Blob(["Zuno Admin recovery codes\n\n" + pendingCodes.join("\n") + "\n\nEach code works once. Keep them private."], { type: "text/plain" });
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "zuno-admin-recovery-codes.txt"; a.click(); return;
     }
+    if (d.grantpick) { grantPick = d.grantpick; if ($("gGo")) $("gGo").disabled = false; if ($("gPicked")) $("gPicked").textContent = "Selected: @" + d.grantpick; if ($("gUser")) $("gUser").value = d.grantpick; if ($("gResults")) $("gResults").innerHTML = ""; return; }
+    if (d.grantgo) return await grantGo();
     if (d.page || d.go) return show(d.page || d.go);
     if (d.close) return closeLayer();
     if (d.user) return openUser(d.user);

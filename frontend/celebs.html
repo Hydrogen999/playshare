@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#020B0C" />
+<title>Celebs · Zuno</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+</head>
+<body data-z-shell>
+  <header class="z-top"><div class="z-top-in">
+    <h1 class="z-title" style="font-size:22px">Celebs</h1>
+    <div style="margin-left:auto;display:flex;gap:2px;align-items:center"><a class="z-icon-btn" href="/search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a><a class="z-icon-btn" href="/notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span data-bell-badge class="z-badge-dot hidden" style="position:absolute;top:2px;right:0"></span></a></div>
+  </div></header>
+
+  <main class="z-page">
+    <p class="z-sub" style="margin-bottom:14px">Photos and videos from verified accounts. Posts last 3 days.</p>
+    <div id="feed"></div><div id="more" style="height:1px"></div>
+  </main>
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import { isLoggedIn, toast, getMe } from "/static/js/shell.js";
+    import * as F from "/static/js/feed.js";
+    if (!isLoggedIn()) location.href = "/login";
+    const feed = document.getElementById("feed");
+    let before = null, loading = false, done = false;
+    async function loadMore(reset = false) {
+      if (loading || (done && !reset)) return; loading = true;
+      if (reset) { before = null; done = false; feed.innerHTML = F.skeletonCard() + F.skeletonCard(); }
+      try {
+        const r = await api.get("/life/feed?limit=12" + (before ? "&before=" + encodeURIComponent(before) : ""));
+        if (reset) feed.innerHTML = "";
+        (r.posts || []).forEach((p) => { const w = document.createElement("div"); w.innerHTML = F.lifeCardHTML(p); const c = w.firstElementChild; feed.appendChild(c); F.wireLifeCard(c, p); });
+        if (r.next_before) before = r.next_before; else done = true;
+        if (!feed.children.length) feed.innerHTML = F.emptyState("⭐", "No celeb posts yet", "Verified accounts post here. Check back soon.");
+      } catch (e) {
+        feed.innerHTML = F.errorState(e.message); document.getElementById("zRetry").onclick = () => { loading = false; loadMore(true); };
+      } finally { loading = false; }
+    }
+    new IntersectionObserver((en) => { if (en[0].isIntersecting) loadMore(); }, { rootMargin: "600px" }).observe(document.getElementById("more"));
+    loadMore(true);
+    if (new URLSearchParams(location.search).get("new")) {
+      history.replaceState(null, "", "/celebs");
+      getMe().then((me) => me && me.is_verified ? F.openLifeUpload(() => loadMore(true)) : toast("Celeb posts are for verified accounts."));
+    }
+  </script>
+</body>
+</html>

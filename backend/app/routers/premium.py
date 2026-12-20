@@ -107,7 +107,7 @@ async def subscribe_flw(
         "currency": "USD",
         "redirect_url": callback,
         "customer": {"email": me.email, "name": me.username},
-        "customizations": {"title": "PlaySphere Premium", "description": plan["label"]},
+        "customizations": {"title": "Zuno Premium", "description": plan["label"]},
         "meta": {"user_id": me.id, "plan_id": data.plan_id, "type": "premium"},
     }
     headers = {

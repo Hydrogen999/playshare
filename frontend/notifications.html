@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#020B0C" />
+<title>Notifications · Zuno</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+</head>
+<body data-z-shell>
+  <header class="z-top"><div class="z-top-in">
+    <a class="z-icon-btn" href="/home" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a><h1 style="font-weight:800;font-size:20px">Notifications</h1>
+    <div style="margin-left:auto;display:flex;gap:2px;align-items:center"><button id="readAll" class="z-btn z-btn-ghost z-btn-sm">Mark all read</button></div>
+  </div></header>
+
+  <main class="z-page"><div id="list"></div></main>
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import { esc, ago, isLoggedIn, toast } from "/static/js/shell.js";
+    import { emptyState, errorState } from "/static/js/feed.js";
+    if (!isLoggedIn()) location.href = "/login";
+    const list = document.getElementById("list");
+    const LOOK = { friend_request: ["👋", "cyan"], friend_accepted: ["🤝", "green"], follow: ["👤", "cyan"], award: ["🏆", "gold"], verification: ["✔️", "cyan"], word_invite: ["🔤", "brand-light"], gift: ["🎁", "pink"], reel_tag: ["📍", "cyan"] };
+    const textOf = (n) => {
+      const p = n.payload || {};
+      if (typeof p.message === "string" && p.message) return p.message;
+      if (n.type === "friend_request") return (p.from_username || "Someone") + " sent you a friend request";
+      if (n.type === "friend_accepted") return (p.from_username || "Someone") + " accepted your friend request";
+      return String(n.type).replace(/_/g, " ");
+    };
+    function href(n) {
+      const p = n.payload || {};
+      if ((n.type === "friend_request" || n.type === "friend_accepted") && p.from_id) return "/user?id=" + encodeURIComponent(p.from_id);
+      if (n.type === "follow" && p.user_id) return "/user?id=" + encodeURIComponent(p.user_id);
+      if (n.type === "reel_tag" && p.reel_id) return "/r/" + encodeURIComponent(p.reel_id);
+      return null;
+    }
+    async function load() {
+      list.innerHTML = [1,2,3,4].map(() => '<div class="z-skel" style="height:64px;margin-bottom:10px"></div>').join("");
+      try {
+        const rows = await api.listNotifications(false);
+        if (!rows.length) { list.innerHTML = emptyState("🔔", "Nothing yet", "Followers, awards and challenges will show up here."); return; }
+        list.innerHTML = '<div class="z-card" style="overflow:hidden">' + rows.map((n) => {
+          const [ico, col] = LOOK[n.type] || ["🔔", "muted"];
+          const h = href(n);
+          return `<${h ? "a href=\"" + esc(h) + "\"" : "div"} class="z-row" style="border-bottom:1px solid rgb(var(--z-row));border-radius:0;text-decoration:none;color:inherit;${n.read ? "" : "background:rgb(var(--z-tint) / .6)"}">
+            <span class="tile" style="background:rgb(var(--z-${col}) / .16)">${ico}</span>
+            <span style="flex:1;min-width:0"><span class="t block" style="font-weight:${n.read ? 500 : 700};font-size:14px">${esc(textOf(n))}</span></span>
+            <span class="z-sub" style="font-size:12px">${ago(n.created_at)}</span></${h ? "a" : "div"}>`;
+        }).join("") + "</div>";
+        api.markAllNotificationsRead().catch(() => {});
+      } catch (e) { list.innerHTML = errorState(e.message); document.getElementById("zRetry").onclick = load; }
+    }
+    document.getElementById("readAll").onclick = async () => { try { await api.markAllNotificationsRead(); toast("All caught up"); load(); } catch (e) { toast(e.message); } };
+    load();
+  </script>
+</body>
+</html>

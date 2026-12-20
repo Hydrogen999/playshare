@@ -1,7 +1,8 @@
 const API_BASE = "";
 
-async function request(path, { method = "GET", body, auth = true } = {}) {
-  const headers = { "Content-Type": "application/json" };
+export async function request(path, { method = "GET", body, auth = true } = {}) {
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers = isForm ? {} : { "Content-Type": "application/json" };
   if (auth) {
     const token = localStorage.getItem("ps_token");
     if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -10,7 +11,7 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
   const res = await fetch(API_BASE + path, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   });
 
   // Only log out when /auth/me fails — background endpoints failing should NOT kick the user
@@ -162,3 +163,9 @@ export const api = {
   getToken: () => localStorage.getItem("ps_token"),
   clearToken: () => localStorage.removeItem("ps_token"),
 };
+
+// ---- generic helpers (used by the Zuno feed pages) ----
+api.get = (path) => request("/api/v1" + path);
+api.post = (path, body) => request("/api/v1" + path, { method: "POST", body });
+api.del = (path) => request("/api/v1" + path, { method: "DELETE" });
+api.upload = (path, formData) => request("/api/v1" + path, { method: "POST", body: formData });

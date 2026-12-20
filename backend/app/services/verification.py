@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.admin_log import AdminAction
+from app.models.reels import UserFollow
 from app.models.social import Notification
 from app.models.user import User
 from app.models.verification import (
@@ -63,6 +65,7 @@ def _public(db: Session, a: App) -> dict:
         "social_links": a.social_links or [], "notes": a.notes,
         "rejection_reason": a.rejection_reason, "info_request": a.info_request,
         "payment_status": p.status if p else None,
+        "free_grant": a.status == rules.APPROVED and p is None,
         "documents": [{"id": d.id, "name": d.original_name, "mime": d.mime, "size": d.size} for d in _docs(db, a.id)],
         "created_at": a.created_at.isoformat(), "updated_at": a.updated_at.isoformat(),
     }
@@ -84,12 +87,25 @@ def _any_payment_method() -> bool:
     return bool(gateway.methods())
 
 
+def follower_count(db: Session, user_id: str) -> int:
+    return db.query(UserFollow).filter(UserFollow.following_id == user_id).count()
+
+
+def _followers_note(n: int) -> str:
+    return (f"You need at least {rules.MIN_FOLLOWERS:,} followers to apply for a verified badge. "
+            f"You have {n:,} right now.")
+
+
 def get_status(db: Session, user_id: str) -> dict:
     apps = db.query(App).filter(App.user_id == user_id).order_by(App.created_at.desc()).all()
     current = apps[0] if apps else None
     active = next((a for a in apps if a.status in rules.ACTIVE_STATUSES), None)
+    followers = follower_count(db, user_id)
     return {
         "status": current.status if current else "not_applied",
+        "followers": followers, "min_followers": rules.MIN_FOLLOWERS,
+        "eligible": followers >= rules.MIN_FOLLOWERS,
+        "followers_note": None if followers >= rules.MIN_FOLLOWERS else _followers_note(followers),
         "fee_cents": rules.FEE_CENTS, "currency": rules.FEE_CURRENCY,
         "can_apply": active is None, "payments_enabled": _any_payment_method(),
         "application": _public(db, current) if current else None,
@@ -108,6 +124,10 @@ def save_application(db: Session, user: User, raw: dict) -> dict:
         raise VerificationError(422, "You can only apply for your own account.")
 
     active = db.query(App).filter(App.user_id == user.id, App.status.in_(rules.ACTIVE_STATUSES)).with_for_update().first()
+    if not active:
+        n = follower_count(db, user.id)
+        if n < rules.MIN_FOLLOWERS:
+            raise VerificationError(403, _followers_note(n))
     if active:
         if active.status not in rules.EDITABLE_STATUSES:
             raise VerificationError(409, "You already have an application in progress.")
@@ -164,6 +184,9 @@ def delete_document(db: Session, user_id: str, app_id: str, doc_id: str) -> dict
 
 def start_payment(db: Session, user: User, app_id: str, method: str = "card") -> dict:
     if method == "usdt":
+        n = follower_count(db, user.id)
+        if n < rules.MIN_FOLLOWERS:
+            raise VerificationError(403, _followers_note(n))
         from app.services import checkout as co
         try:
             r = co.create(db, user, "verification", app_id, "usdt")
@@ -173,6 +196,9 @@ def start_payment(db: Session, user: User, app_id: str, method: str = "card") ->
     a = _owned(db, user.id, app_id, lock=True)
     if a.status != rules.PAYMENT_PENDING:
         raise VerificationError(409, "This application does not need a payment.")
+    n = follower_count(db, user.id)
+    if n < rules.MIN_FOLLOWERS:
+        raise VerificationError(403, _followers_note(n))
     if not _docs(db, a.id):
         raise VerificationError(422, "Upload at least one supporting document first.")
     if db.query(Pay).filter(Pay.application_id == a.id, Pay.status == "paid").first():
@@ -362,3 +388,49 @@ def purge_old_documents(db: Session, older_than_days: int) -> int:
         _audit(db, None, "documents_purged", None, count=n, older_than_days=older_than_days)
     db.commit()
     return n
+
+
+# ------------------------------------------------------------------ free verification (admin only)
+def find_users_for_grant(db: Session, q: str, limit: int = 8) -> list[dict]:
+    q = (q or "").strip().lstrip("@")
+    if len(q) < 2:
+        return []
+    rows = db.query(User).filter(User.username.ilike(f"{q}%")).order_by(User.username).limit(limit).all()
+    approved = {r[0] for r in db.query(App.user_id).filter(App.status == rules.APPROVED, App.user_id.in_([u.id for u in rows])).all()} if rows else set()
+    return [{"id": u.id, "username": u.username, "followers": follower_count(db, u.id),
+             "is_verified": u.id in approved, "is_banned": bool(u.is_banned)} for u in rows]
+
+
+def grant_free(db: Session, admin_id: str, username: str, badge_type: str, note: str) -> dict:
+    """Give the blue badge without an application or payment. Revoke it with the normal 'revoke' action."""
+    username = (username or "").strip().lstrip("@")
+    note = (note or "").strip()
+    if badge_type not in rules.BADGE_TYPES:
+        raise VerificationError(422, "Choose a badge type.")
+    if len(note) < 3:
+        raise VerificationError(422, "Add a short note saying why (it is saved in the audit log).")
+    user = db.query(User).filter(User.username.ilike(username)).first()
+    if not user:
+        raise VerificationError(404, "No user with that username.")
+    if user.is_banned:
+        raise VerificationError(409, "That account is banned.")
+    if user.id == admin_id:
+        raise VerificationError(403, "You cannot verify your own account.")
+    a = db.query(App).filter(App.user_id == user.id, App.status.in_(rules.ACTIVE_STATUSES)).with_for_update().first()
+    if a and a.status == rules.APPROVED:
+        raise VerificationError(409, "That account is already verified.")
+    now = _now()
+    if a:                                   # they had started applying: finish it for them
+        a.status, a.category, a.decided_at = rules.APPROVED, badge_type, now
+        a.rejection_reason = a.info_request = None
+    else:
+        a = App(user_id=user.id, status=rules.APPROVED, full_name=user.username, username=user.username,
+                category=badge_type, reason="Granted by Zuno staff", decided_at=now)
+        db.add(a)
+    db.flush()
+    db.add(VerificationReview(application_id=a.id, admin_id=admin_id, decision="grant_free", reason=f"[{badge_type}] {note}"))
+    _audit(db, admin_id, "admin_grant_free", a.id, badge_type=badge_type, note=note, user_id=user.id)
+    db.add(AdminAction(admin_id=admin_id, action="verify_free", target_id=user.id, details=f"{badge_type}: {note}"[:255]))
+    db.commit()
+    _notify(db, user.id, "approve", "Congratulations! Your account is now verified.")
+    return admin_detail(db, a.id)

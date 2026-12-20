@@ -3,22 +3,20 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Lobby · PlaySphere</title>
+<meta name="theme-color" content="#020B0C" />
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<title>Lobby · Zuno</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = {
-    theme: { extend: {
-      colors: { brand: { 400: '#a78bfa', 500: '#7c3aed', 600: '#6d28d9', 700: '#5b21b6' } },
-      fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
-    } },
-  };
-</script>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
 <style>
   /* Premium Dark Lounge Background */
   #world { 
     background: 
-      radial-gradient(circle at 50% 0%, rgba(124,58,237,0.15), transparent 60%),
+      radial-gradient(circle at 50% 0%, rgb(var(--z-brand) / 0.15), transparent 60%),
       radial-gradient(circle at 10% 90%, rgba(236,72,153,0.08), transparent 50%),
       #060b14;
     touch-action: none;
@@ -29,8 +27,8 @@
   #world::before {
     content: ""; position: absolute; inset: 0;
     background-image:
-      linear-gradient(rgba(124,58,237,0.08) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(124,58,237,0.08) 1px, transparent 1px);
+      linear-gradient(rgb(var(--z-brand) / 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--z-brand) / 0.08) 1px, transparent 1px);
     background-size: 80px 80px;
     background-position: center;
     pointer-events: none;
@@ -54,21 +52,21 @@
     font-size: 11px; font-weight: 700;
     padding: 4px 12px; 
     border-radius: 99px;
-    background: rgba(15,23,42,0.85); 
+    background: rgb(var(--z-surface) / 0.85); 
     color: #e2e8f0;
     white-space: nowrap; 
-    border: 1px solid rgba(124,58,237,0.3);
+    border: 1px solid rgb(var(--z-brand) / 0.3);
     backdrop-filter: blur(8px);
     box-shadow: 0 4px 12px rgba(0,0,0,0.5);
     letter-spacing: 0.5px;
     transition: border-color 0.2s;
   }
-  .avatar-node:hover .label { border-color: #a78bfa; color: #fff; }
+  .avatar-node:hover .label { border-color: rgb(var(--z-brand-light)); color: #fff; }
   .avatar-node.me .label { 
-    border-color: #7c3aed; 
-    background: rgba(124,58,237,0.2); 
-    color: #a78bfa;
-    box-shadow: 0 0 15px rgba(124,58,237,0.4);
+    border-color: rgb(var(--z-brand)); 
+    background: rgb(var(--z-brand) / 0.2); 
+    color: rgb(var(--z-brand-light));
+    box-shadow: 0 0 15px rgb(var(--z-brand) / 0.4);
   }
 
   /* Mobile Chat Drawer */
@@ -84,8 +82,8 @@
     <div class="mx-auto max-w-6xl px-3 sm:px-6 py-3 flex items-center justify-between">
       <div class="flex items-center gap-2 sm:gap-3">
         <a href="/dashboard" class="flex items-center gap-2">
-          <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-brand-500 to-fuchsia-600 grid place-items-center font-black shadow-lg shadow-brand-500/20">P</div>
-          <span class="font-black hidden sm:inline tracking-wide">PlaySphere</span>
+          <img class="z-mark z-mark-sm" src="/static/img/zuno_icon.png" alt="">
+          <span class="font-black hidden sm:inline tracking-wide">Zuno</span>
         </a>
         <span class="text-[10px] uppercase tracking-widest text-slate-500 font-bold ml-2">· Lobby</span>
       </div>

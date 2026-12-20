@@ -22,6 +22,10 @@ APPROVED = "approved"
 REJECTED = "rejected"
 REVOKED = "revoked"
 
+# People need this many followers before they can apply and pay. Admins can still
+# verify anyone for free (see services.verification.grant_free).
+MIN_FOLLOWERS = 50_000
+
 ALL_STATUSES = (PAYMENT_PENDING, UNDER_REVIEW, MORE_INFO, APPROVED, REJECTED, REVOKED)
 # A user may have at most ONE application in these statuses at a time.
 ACTIVE_STATUSES = (PAYMENT_PENDING, UNDER_REVIEW, MORE_INFO, APPROVED)
@@ -35,6 +39,9 @@ CATEGORIES = (
     "business",
     "other_notable",
 )
+
+# Badge types an admin can hand out (the application categories plus two staff-only ones).
+BADGE_TYPES = CATEGORIES + ("partner", "staff")
 
 _TRANSITIONS = {
     (PAYMENT_PENDING, "payment_confirmed"): UNDER_REVIEW,

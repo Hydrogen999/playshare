@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    APP_NAME: str = "PlaySphere"
+    APP_NAME: str = "Zuno"
     SECRET_KEY: str = "dev-secret-change-me-in-production-please"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
     DATABASE_URL: str = "sqlite:///./playsphere.db"
@@ -54,6 +54,27 @@ class Settings(BaseSettings):
     # AI reply hints in chat (Premium only). Get a key at console.anthropic.com and
     # put it in the environment. Empty = the feature answers "not available".
     AI_MODE: str = "auto"                   # auto | local (free built-in helper only) | llm (paid AI only)
+
+    # ---- settings the code reads but config.py did not define (a missing one crashed the route) ----
+    # Crypto checkout (NOWPayments). Empty = USDT is switched off.
+    NOWPAYMENTS_API_KEY: str = ""
+    NOWPAYMENTS_IPN_SECRET: str = ""
+    NOWPAYMENTS_BASE_URL: str = "https://api.nowpayments.io/v1"
+    NOWPAYMENTS_PAY_CURRENCY: str = ""
+    PUBLIC_BASE_URL: str = ""           # e.g. https://playshare.onrender.com  (used for payment return links)
+
+    # Cloudinary media storage. Empty = files stay in the database.
+    CLOUDINARY_CLOUD_NAME: str = ""
+    CLOUDINARY_API_KEY: str = ""
+    CLOUDINARY_API_SECRET: str = ""
+
+    # Older name for the Firebase key that services/push.py still reads.
+    FIREBASE_SERVICE_ACCOUNT_JSON: str = ""
+
+    # Console (services/console_auth.py)
+    CONSOLE_SECRET: str = ""
+    CONSOLE_ALLOWED_IPS: str = ""       # comma separated; empty = any IP
+    CONSOLE_TOKEN_MINUTES: int = 60
     ANTHROPIC_API_KEY: str = ""
     AI_MODEL: str = "claude-haiku-5-5"      # small and fast; change here if you prefer another model
 

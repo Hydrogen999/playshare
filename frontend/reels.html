@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#020B0C" />
+<title>Reels · Zuno</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+<style>
+  body.reels-page { background:#000; overflow:hidden; }
+  #rv { position:fixed; top:0; bottom:calc(var(--z-nav-h) + var(--z-safe-b)); left:0; right:0; overflow-y:scroll; scroll-snap-type:y mandatory; scrollbar-width:none; }
+  #rv::-webkit-scrollbar{display:none}
+  @media (min-width:768px){ #rv{ left:var(--z-side-w); bottom:0; } }
+  .rp { height:100%; scroll-snap-align:start; scroll-snap-stop:always; position:relative; display:flex; justify-content:center; background:#000; }
+  .rp .box { position:relative; height:100%; width:min(100%, 480px); background:#000; }
+  .rp video { width:100%; height:100%; object-fit:contain; background:#000; }
+  .rp .shade { position:absolute; inset:auto 0 0 0; height:46%; background:linear-gradient(transparent, rgba(0,0,0,.75)); pointer-events:none; }
+  .rp .info { position:absolute; left:14px; right:84px; bottom:16px; color:#fff; }
+  .rp .side { position:absolute; right:8px; bottom:20px; display:grid; gap:14px; justify-items:center; color:#fff; }
+  .rp .side .z-act { color:#fff; flex-direction:column; gap:2px; font-size:12px; padding:4px }
+  .rp .side .z-act svg { width:30px; height:30px; filter:drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+  .rtabs { position:fixed; z-index:30; top:calc(var(--z-safe-t) + 12px); left:0; right:0; display:flex; justify-content:center; gap:6px; pointer-events:none; }
+  @media (min-width:768px){ .rtabs{ left:var(--z-side-w); } }
+  .rtabs button { pointer-events:auto; background:rgba(0,0,0,.45); color:#fff; border:0; padding:8px 16px; border-radius:999px; font-weight:700; font-size:14px; backdrop-filter:blur(8px); opacity:.75; cursor:pointer }
+  .rtabs button.on { opacity:1; background:rgb(var(--z-brand)); }
+  .heart-pop { position:absolute; inset:0; display:grid; place-items:center; font-size:96px; pointer-events:none; animation:z-pop .5s ease both; }
+</style></head>
+<body data-z-shell class="reels-page">
+
+  <div class="rtabs"><button class="on" data-tab="foryou">For you</button><button data-tab="following">Following</button></div>
+  <div id="rv"></div>
+
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import { esc, count, avatar, nameWithBadge, icons, isLoggedIn, toast } from "/static/js/shell.js";
+    import * as F from "/static/js/feed.js";
+    if (!isLoggedIn()) location.href = "/login";
+    const rv = document.getElementById("rv");
+    let tab = "foryou", next = 0, loading = false, done = false, muted = true;
+
+    const card = (r) => {
+      const a = r.author;
+      return `<section class="rp" data-id="${esc(r.id)}"><div class="box">
+        <video src="${esc(r.media_url)}" ${r.cover_url ? `poster="${esc(r.cover_url)}"` : ""} loop playsinline muted preload="metadata"></video>
+        <div class="shade"></div>
+        <div class="info">
+          <a href="/user?id=${esc(a.id)}" style="display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none">${avatar(a, 38)}<span>${nameWithBadge(a)}</span></a>
+          ${!r.mine && !a.is_following ? `<button class="z-btn z-btn-sm" data-follow="${esc(a.id)}" style="margin-top:8px;min-height:30px">Follow</button>` : ""}
+          ${r.caption ? `<p style="margin-top:8px;font-size:14px;line-height:1.35;word-break:break-word">${esc(r.caption)}</p>` : ""}
+          ${r.sound && r.sound.title ? `<p style="margin-top:6px;font-size:12px;opacity:.85">♪ ${esc(r.sound.title)}</p>` : ""}
+        </div>
+        <div class="side">
+          <button class="z-act ${r.liked_by_me ? "is-liked" : ""}" data-like>${icons.heart}<span data-n="likes">${count(r.likes)}</span></button>
+          <button class="z-act" data-comment>${icons.comment}<span data-n="comments">${count(r.comments)}</span></button>
+          <button class="z-act" data-share>${icons.share}<span>Share</span></button>
+          <button class="z-act" data-mute>🔇<span>Sound</span></button>
+        </div></div></section>`;
+    };
+
+    function wire(el, r) {
+      const v = el.querySelector("video");
+      F.watchVisible(el, (_, vis) => { if (vis) { v.muted = muted; v.play().catch(() => {}); F.countView("reels", r.id); } else v.pause(); }, 0.7);
+      let last = 0;
+      el.querySelector(".box").addEventListener("click", (e) => {
+        if (e.target.closest("button,a")) return;
+        const now = Date.now();
+        if (now - last < 300) {
+          if (!r.liked_by_me) F.likeReel(el, r, true);
+          const h = document.createElement("div"); h.className = "heart-pop"; h.textContent = "❤️"; el.querySelector(".box").appendChild(h); setTimeout(() => h.remove(), 600);
+        } else setTimeout(() => { if (Date.now() - last >= 300) v.paused ? v.play() : v.pause(); }, 310);
+        last = now;
+      });
+      el.querySelector("[data-like]").onclick = () => F.likeReel(el, r);
+      el.querySelector("[data-comment]").onclick = () => F.openComments("reels", r.id, (n, d) => { r.comments = n != null ? n : Math.max(0, r.comments + (d || 0)); el.querySelector('[data-n="comments"]').textContent = count(r.comments); });
+      el.querySelector("[data-share]").onclick = () => F.shareLink(r);
+      el.querySelector("[data-mute]").onclick = (e) => { muted = !muted; v.muted = muted; document.querySelectorAll(".rp [data-mute]").forEach((b) => b.firstChild.textContent = muted ? "🔇" : "🔊"); };
+      const fb = el.querySelector("[data-follow]");
+      if (fb) fb.onclick = async () => { const now = await F.toggleFollow(a(r), fb, false); if (now) fb.remove(); };
+    }
+    const a = (r) => r.author.id;
+
+    async function load(reset = false) {
+      if (loading || (done && !reset)) return; loading = true;
+      if (reset) { next = 0; done = false; rv.innerHTML = ""; rv.scrollTop = 0; rv.innerHTML = '<section class="rp"><div class="box" style="display:grid;place-items:center"><div class="z-skel" style="width:80%;height:70%"></div></div></section>'; }
+      try {
+        const r = await api.get(`/reels/feed?tab=${tab}&offset=${next}&limit=8`);
+        if (reset) rv.innerHTML = "";
+        (r.reels || []).forEach((reel) => { const w = document.createElement("div"); w.innerHTML = card(reel); const el = w.firstElementChild; rv.appendChild(el); wire(el, reel); });
+        if (r.next_offset == null) done = true; else next = r.next_offset;
+        if (!rv.children.length) rv.innerHTML = `<section class="rp"><div class="box" style="display:grid;place-items:center;color:#fff">${F.emptyState("🎬", tab === "following" ? "Nothing from people you follow" : "No videos yet", tab === "following" ? "Follow some creators to fill this tab." : "Be the first to post.")}</div></section>`;
+        else if (!done) { const s = document.createElement("div"); s.id = "sentinel"; s.style.height = "1px"; rv.appendChild(s); io.observe(s); }
+      } catch (e) { toast(e.message); } finally { loading = false; }
+    }
+    const io = new IntersectionObserver((en) => { if (en[0].isIntersecting) { en[0].target.remove(); load(); } }, { root: rv, rootMargin: "800px" });
+
+    document.querySelectorAll(".rtabs button").forEach((b) => b.addEventListener("click", () => {
+      tab = b.dataset.tab; document.querySelectorAll(".rtabs button").forEach((x) => x.classList.toggle("on", x === b)); load(true);
+    }));
+    document.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") rv.scrollBy({ top: rv.clientHeight, behavior: "smooth" }); if (e.key === "ArrowUp") rv.scrollBy({ top: -rv.clientHeight, behavior: "smooth" }); });
+    load(true);
+    if (new URLSearchParams(location.search).get("new")) { history.replaceState(null, "", "/reels"); F.openReelUpload(() => load(true)); }
+  </script>
+</body>
+</html>

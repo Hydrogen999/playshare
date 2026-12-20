@@ -116,7 +116,7 @@ async def initialize_transaction(
             "name": user_username,
         },
         "customizations": {
-            "title": "PlaySphere",
+            "title": "Zuno",
             "description": f"{pack['label']} — {pack['price_label']}",
         },
         "meta": {

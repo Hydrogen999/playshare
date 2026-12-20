@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#020B0C" />
+<title>Home · Zuno</title>
+<link rel="icon" href="/static/img/zuno_icon.png" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/zuno-theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/zuno.css">
+</head>
+<body data-z-shell>
+  <header class="z-top"><div class="z-top-in">
+    <a href="/home" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit"><img class="z-mark" src="/static/img/zuno_icon.png" alt=""><span class="z-brand-text" style="font-size:20px">Zuno</span></a>
+    <div style="margin-left:auto;display:flex;gap:2px;align-items:center"><a class="z-icon-btn" href="/search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a><a class="z-icon-btn" href="/notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span data-bell-badge class="z-badge-dot hidden" style="position:absolute;top:2px;right:0"></span></a></div>
+  </div></header>
+
+  <main class="z-page">
+    <!-- stories -->
+    <section aria-label="Stories" style="margin-bottom:14px">
+      <div id="stories" class="z-scroll-x" style="padding:4px 2px 8px"></div>
+    </section>
+
+    <!-- composer -->
+    <section class="z-card" style="padding:12px;display:flex;align-items:center;gap:12px;margin-bottom:16px">
+      <div id="meAv"></div>
+      <button id="composer" class="z-input" style="text-align:left;color:rgb(var(--z-muted));cursor:pointer;padding:12px 16px;border-radius:999px">What's on your mind?</button>
+      <button id="composerVideo" class="z-icon-btn" aria-label="New video" style="color:rgb(var(--z-pink))"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4l2 5M14 4l2 5"/></svg></button>
+    </section>
+
+    <div id="feed"></div>
+    <div id="more" style="height:1px"></div>
+  </main>
+
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    import "/static/js/shell.js";
+    import { esc, avatar, getMe, isLoggedIn, toast, icons } from "/static/js/shell.js";
+    import * as F from "/static/js/feed.js";
+
+    if (!isLoggedIn()) location.href = "/login";
+
+    const feed = document.getElementById("feed");
+    let me = null, next = 0, loading = false, done = false;
+
+    async function loadStories() {
+      const box = document.getElementById("stories");
+      try {
+        const list = await api.get("/friends/status/feed");
+        const groups = F.groupStatuses(list, me?.id);
+        const mine = groups.find((g) => g.user.user_id === me?.id);
+        const others = groups.filter((g) => g.user.user_id !== me?.id);
+        const tile = (inner, label) => `<div style="width:68px;flex:none;text-align:center;cursor:pointer" class="z-press">${inner}<div style="font-size:12px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</div></div>`;
+        const addBadge = `<span style="position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;border-radius:50%;background:rgb(var(--z-cyan));color:#00212a;display:grid;place-items:center;font-weight:800;border:2px solid rgb(var(--z-bg))">+</span>`;
+        let html = `<div data-add>${tile(`<div style="position:relative;display:inline-block">${F && avatar(me ? { avatar_id: me.profile.avatar_id, avatar_url: me.profile.avatar_url } : {}, 60)}${addBadge}</div>`, "Your story")}</div>`;
+        if (mine) html = `<div data-g="${groups.indexOf(mine)}">${tile(avatar({ avatar_id: mine.user.avatar_id, avatar_url: mine.user.avatar_url }, 60, true), "You")}</div>` + html.replace("Your story", "Add");
+        others.forEach((g) => { html += `<div data-g="${groups.indexOf(g)}">${tile(avatar(g.user, 60, true), esc(g.user.username))}</div>`; });
+        box.innerHTML = html;
+        box.onclick = (e) => {
+          if (e.target.closest("[data-add]")) return F.openStatusComposer(loadStories);
+          const g = e.target.closest("[data-g]"); if (g) F.openStatusViewer(groups, +g.dataset.g, me?.id);
+        };
+      } catch { box.innerHTML = ""; }
+    }
+
+    function skeletons() { feed.innerHTML = F.skeletonCard() + F.skeletonCard(); }
+
+    async function loadMore(reset = false) {
+      if (loading || done) return;
+      loading = true;
+      if (reset) { next = 0; done = false; skeletons(); }
+      try {
+        const r = await api.get(`/reels/feed?tab=foryou&offset=${next}&limit=8`);
+        if (reset) feed.innerHTML = "";
+        const reels = r.reels || [];
+        reels.forEach((reel) => {
+          const wrap = document.createElement("div"); wrap.innerHTML = F.reelCardHTML(reel);
+          const card = wrap.firstElementChild; feed.appendChild(card); F.wireReelCard(card, reel);
+        });
+        if (r.next_offset == null) done = true; else next = r.next_offset;
+        if (!feed.children.length) feed.innerHTML = F.emptyState("🎬", "No videos yet", "Be the first to post something.",
+          `<button class="z-btn z-btn-sm" id="emptyPost" style="margin-top:14px">Post a video</button>`);
+        document.getElementById("emptyPost")?.addEventListener("click", () => F.openReelUpload(() => loadMore(true)));
+      } catch (e) {
+        if (reset || !feed.children.length) {
+          feed.innerHTML = F.errorState(e.message);
+          document.getElementById("zRetry").onclick = () => { loading = false; loadMore(true); };
+        } else toast(e.message);
+      } finally { loading = false; }
+    }
+
+    new IntersectionObserver((en) => { if (en[0].isIntersecting) loadMore(); }, { rootMargin: "600px" }).observe(document.getElementById("more"));
+
+    document.getElementById("composer").onclick = () => F.openStatusComposer(loadStories);
+    document.getElementById("composerVideo").onclick = () => F.openReelUpload(() => loadMore(true));
+
+    (async () => {
+      me = await getMe();
+      if (!me) { location.href = "/login"; return; }
+      document.getElementById("meAv").innerHTML = avatar({ avatar_id: me.profile.avatar_id, avatar_url: me.profile.avatar_url }, 42);
+      loadStories();
+      loadMore(true);
+      if (new URLSearchParams(location.search).get("status")) { history.replaceState(null, "", "/home"); F.openStatusComposer(loadStories); }
+    })();
+    setInterval(loadStories, 60000);
+  </script>
+</body>
+</html>

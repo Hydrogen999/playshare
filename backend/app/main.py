@@ -211,6 +211,38 @@ def login_page():
     return _serve("login.html")
 
 
+# --- Zuno web pages (same screens as the mobile app) ---
+@app.get("/home")
+def home_page():
+    return _serve("home.html")
+
+
+@app.get("/reels")
+def reels_page():
+    return _serve("reels.html")
+
+
+@app.get("/celebs")
+def celebs_page():
+    return _serve("celebs.html")
+
+
+@app.get("/search")
+def search_page():
+    return _serve("search.html")
+
+
+@app.get("/notifications")
+def notifications_page():
+    return _serve("notifications.html")
+
+
+@app.get("/verify")
+def verify_page():
+    """Get verified: sign in, apply, upload documents, pay, and see the status."""
+    return _serve("verify.html")
+
+
 @app.get("/dashboard")
 def dashboard():
     return _serve("dashboard.html")
@@ -332,13 +364,6 @@ def join_page():
 
 @app.get("/verification/done")
 def verification_done():
-    """Where Flutterwave sends people after paying for account verification."""
-    from fastapi.responses import HTMLResponse
-    return HTMLResponse(
-        "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
-        "<title>Payment received</title>"
-        "<body style='font-family:system-ui;background:#0b0b14;color:#fff;display:flex;min-height:100vh;"
-        "align-items:center;justify-content:center;text-align:center;margin:0'>"
-        "<div style='max-width:340px;padding:24px'><h2>Thank you</h2>"
-        "<p>Your payment is being confirmed. Go back to the app to see your verification status.</p></div></body>"
-    )
+    """Where Flutterwave sends people after paying. Straight back to their status page."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/verify?paid=1", status_code=302)
