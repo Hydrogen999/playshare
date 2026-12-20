@@ -1,0 +1,968 @@
+diff -ruN ba/backend/app/main.py bb/backend/app/main.py
+--- ba/backend/app/main.py	2026-12-19 20:45:37.534124673 +0000
++++ bb/backend/app/main.py	2026-12-19 20:45:37.545596823 +0000
+@@ -13,7 +13,7 @@
+     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
+     friends, leaderboards, matches, me, notifications, pay, payments, promo,
+     premium, push, referral, rooms, shop, stats, tokens, tournaments,
+-    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, word,
++    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word,
+ )
+ from app.services.http_security import SecurityMiddleware, secret_key_problem
+ from app.services.ledger import bootstrap_ledger
+@@ -151,6 +151,7 @@
+ app.include_router(life.router)
+ app.include_router(follow.router)
+ app.include_router(reel_discovery.router)
++app.include_router(sounds.router)
+ app.include_router(reels.router)
+ app.include_router(reels.public)
+ app.include_router(word.router)
+diff -ruN ba/backend/app/models/__init__.py bb/backend/app/models/__init__.py
+--- ba/backend/app/models/__init__.py	2026-12-19 20:45:37.521759989 +0000
++++ bb/backend/app/models/__init__.py	2026-12-19 20:45:37.542756557 +0000
+@@ -43,3 +43,5 @@
+ )
+ 
+ from app.models.cloud_media import CloudDeleteQueue, CloudMedia  # noqa: F401
++
++from app.models.sounds import ReelSound, Sound, SoundSave  # noqa: F401
+diff -ruN ba/backend/app/models/sounds.py bb/backend/app/models/sounds.py
+--- ba/backend/app/models/sounds.py	1970-01-01 00:00:00.000000000 +0000
++++ bb/backend/app/models/sounds.py	2026-12-19 20:45:37.542743219 +0000
+@@ -0,0 +1,50 @@
++"""Sounds: audio that people upload or record and use as the background of a Reel
++(like Snapchat / TikTok sounds). NEW tables only."""
++
++import uuid
++from datetime import datetime, timezone
++
++from sqlalchemy import DateTime, Integer, String
++from sqlalchemy.orm import Mapped, mapped_column
++
++from app.database import Base
++
++
++def _uuid() -> str:
++    return str(uuid.uuid4())
++
++
++def _now() -> datetime:
++    return datetime.now(timezone.utc)
++
++
++class Sound(Base):
++    __tablename__ = "sounds"
++
++    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
++    owner_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
++    title: Mapped[str] = mapped_column(String(80), nullable=False)
++    media_url: Mapped[str] = mapped_column(String(120), nullable=False)
++    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
++    source: Mapped[str] = mapped_column(String(10), default="upload", nullable=False)       # upload | recorded
++    visibility: Mapped[str] = mapped_column(String(8), default="private", nullable=False)   # private | public
++    status: Mapped[str] = mapped_column(String(8), default="ok", nullable=False)            # ok | flagged | removed
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True, nullable=False)
++
++
++class SoundSave(Base):
++    __tablename__ = "sound_saves"
++
++    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    ref: Mapped[str] = mapped_column(String(44), primary_key=True)          # 'sound:<id>' or 'track:<id>'
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True, nullable=False)
++
++
++class ReelSound(Base):
++    """Which sound a Reel uses (for the 'Original sound' label, Recents and Trending)."""
++    __tablename__ = "reel_sounds"
++
++    reel_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    ref: Mapped[str] = mapped_column(String(44), index=True, nullable=False)
++    user_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True, nullable=False)
+diff -ruN ba/backend/app/routers/reel_discovery.py bb/backend/app/routers/reel_discovery.py
+--- ba/backend/app/routers/reel_discovery.py	2026-12-19 20:45:37.526124983 +0000
++++ bb/backend/app/routers/reel_discovery.py	2026-12-19 20:45:37.544256536 +0000
+@@ -118,7 +118,7 @@
+ 
+ 
+ @router.post("/admin/reel-music")
+-async def add_music(title: str = Form(...), artist: str = Form(""), license: str = Form(...), duration_ms: int = Form(0),
++async def add_music(title: str = Form(...), artist: str = Form(""), license: str = Form(""), duration_ms: int = Form(0),
+                     file: UploadFile = File(...), me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+     data = await file.read(MAX_AUDIO + 1)
+     return await asyncio.to_thread(_run, svc.add_music, db, me, title, artist, license, data, file.filename or "", duration_ms or None)
+diff -ruN ba/backend/app/routers/reels.py bb/backend/app/routers/reels.py
+--- ba/backend/app/routers/reels.py	2026-12-19 20:45:37.525424978 +0000
++++ bb/backend/app/routers/reels.py	2026-12-19 20:45:37.544069235 +0000
+@@ -46,7 +46,7 @@
+ async def create(background: BackgroundTasks,
+                  caption: str = Form(""), allow_download: bool = Form(True),
+                  category: str = Form(""), hashtags: str = Form(""), tagged_user_ids: str = Form(""),
+-                 visibility: str = Form("public"), duration_ms: int = Form(0),
++                 visibility: str = Form("public"), duration_ms: int = Form(0), sound_ref: str = Form(""),
+                  file: UploadFile = File(...), cover: UploadFile | None = File(None),
+                  me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+     data = await file.read(MAX_ANY + 1)
+@@ -56,7 +56,7 @@
+         _run, svc.create_reel, db, me, caption, data, file.filename or "", allow_download,
+         category=category, hashtags=hashtags, tagged_ids=tagged_user_ids, visibility=visibility,
+         cover=cover_data or None, cover_name=(cover.filename or "") if cover is not None else "",
+-        duration_ms=duration_ms or None)
++        duration_ms=duration_ms or None, sound_ref=sound_ref)
+     notify = out.pop("_notify", [])
+     if notify:
+         from app.services.reel_meta import push_tagged
+diff -ruN ba/backend/app/routers/sounds.py bb/backend/app/routers/sounds.py
+--- ba/backend/app/routers/sounds.py	1970-01-01 00:00:00.000000000 +0000
++++ bb/backend/app/routers/sounds.py	2026-12-19 20:45:37.544272726 +0000
+@@ -0,0 +1,81 @@
++"""Sounds for Reels: upload / record, browse, save, report."""
++
++import asyncio
++
++from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
++from pydantic import BaseModel, Field
++from sqlalchemy.orm import Session
++
++from app.database import get_db
++from app.deps import get_current_user
++from app.models.user import User
++from app.services import sounds as svc
++from app.services.media import MAX_AUDIO
++from app.services.ratelimit import guard
++from app.services.reels import ReelError
++
++router = APIRouter(prefix="/api/v1", tags=["sounds"])
++
++
++def _run(fn, *a, **kw):
++    try:
++        return fn(*a, **kw)
++    except ReelError as e:
++        raise HTTPException(e.status_code, e.message)
++
++
++@router.get("/sounds")
++def list_sounds(request: Request, tab: str = Query("featured"), q: str = Query("", max_length=60), limit: int = 40,
++                me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    guard(request, "soundlist", 240, 600, me.id)
++    return {"sounds": _run(svc.list_sounds, db, me, tab, q, limit)}
++
++
++@router.post("/sounds")
++async def create_sound(request: Request, title: str = Form(...), share: bool = Form(False), rights: bool = Form(False),
++                       source: str = Form("upload"), file: UploadFile = File(...),
++                       me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    guard(request, "soundnew", 30, 3600, me.id)
++    data = await file.read(MAX_AUDIO + 1)
++    # The file is parsed with ffprobe, so run it off the event loop.
++    return await asyncio.to_thread(_run, svc.create, db, me, title, data, file.filename or "", share=share, rights=rights, source=source)
++
++
++@router.delete("/sounds/{sound_id}")
++def delete_sound(sound_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    return _run(svc.delete, db, me, sound_id)
++
++
++@router.post("/sounds/{ref}/save")
++def save_sound(ref: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    return _run(svc.save, db, me, ref)
++
++
++@router.delete("/sounds/{ref}/save")
++def unsave_sound(ref: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    return _run(svc.unsave, db, me, ref)
++
++
++class ReportIn(BaseModel):
++    reason: str = Field(default="other", max_length=20)
++    details: str = Field(default="", max_length=500)
++
++
++@router.post("/sounds/{sound_id}/report")
++def report_sound(sound_id: str, data: ReportIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    guard(request, "soundreport", 30, 3600, me.id)
++    return _run(svc.report, db, me, sound_id, data.reason, data.details)
++
++
++@router.get("/discover/sound/{ref}")
++def reels_with_sound(ref: str, limit: int = 40, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    return {"reels": _run(svc.reels_using, db, me, ref, limit)}
++
++
++class ReviewIn(BaseModel):
++    action: str
++
++
++@router.post("/admin/sounds/{sound_id}/review")
++def review_sound(sound_id: str, data: ReviewIn, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
++    return _run(svc.review, db, me, sound_id, data.action)
+diff -ruN ba/backend/app/services/reel_meta.py bb/backend/app/services/reel_meta.py
+--- ba/backend/app/services/reel_meta.py	2026-12-19 20:45:37.532073838 +0000
++++ bb/backend/app/services/reel_meta.py	2026-12-19 20:45:37.545460692 +0000
+@@ -59,6 +59,8 @@
+         u = users.get(t.tagged_user_id)
+         if u is not None:
+             people[t.reel_id].append({"id": t.id, "user_id": u.id, "username": u.username, "mine": u.id == viewer_id})
++    from app.services import sounds as _sounds           # local import: sounds imports ReelError via reels
++    sound_of = _sounds.for_reels(db, reel_ids)
+     out = {}
+     for rid in reel_ids:
+         m = metas.get(rid)
+@@ -69,6 +71,7 @@
+             "duration_ms": m.duration_ms if m else None,
+             "hashtags": tags.get(rid, []),
+             "tags": people.get(rid, []),
++            "sound": sound_of.get(rid),
+         }
+     return out
+ 
+@@ -404,6 +407,8 @@
+         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
+     for model in (ReelMeta, ReelHashtag, ReelTag):
+         db.query(model).filter(model.reel_id.in_(reel_ids)).delete(synchronize_session=False)
++    from app.models.sounds import ReelSound
++    db.query(ReelSound).filter(ReelSound.reel_id.in_(reel_ids)).delete(synchronize_session=False)
+ 
+ 
+ def purge_user(db: Session, user_id: str) -> None:
+@@ -422,8 +427,8 @@
+     if admin.role != "admin":
+         raise ReelError(403, "Only admins can add music.")
+     title, license_ = str(title or "").strip()[:80], str(license_ or "").strip()[:120]
+-    if not title or not license_:
+-        raise ReelError(422, "A title and the license (where you may use this track) are required.")
++    if not title:
++        raise ReelError(422, "A title is required.")
+     try:
+         url = save_media(db, admin.id, data, filename, only=("audio",))
+     except BadMedia as e:
+diff -ruN ba/backend/app/services/reels.py bb/backend/app/services/reels.py
+--- ba/backend/app/services/reels.py	2026-12-19 20:45:37.530046507 +0000
++++ bb/backend/app/services/reels.py	2026-12-19 20:45:37.545120465 +0000
+@@ -74,7 +74,7 @@
+ # ------------------------------------------------------------ posting
+ def create_reel(db: Session, user: User, caption: str, data: bytes, filename: str, allow_download: bool, *,
+                 category=None, hashtags=None, tagged_ids=None, visibility: str = "public",
+-                cover: bytes | None = None, cover_name: str = "", duration_ms: int | None = None) -> dict:
++                cover: bytes | None = None, cover_name: str = "", duration_ms: int | None = None, sound_ref: str = "") -> dict:
+     from app.services import reel_meta as _meta
+     from app.services.video_probe import BadVideo, probe_bytes
+ 
+@@ -84,6 +84,10 @@
+     caption = rules.clean_caption(caption)
+     prepared = _meta.prepare(caption, category, hashtags, tagged_ids, visibility)    # 422 on bad input
+     _meta.check_not_spam(db, user, caption)
++    sound = None
++    if sound_ref:
++        from app.services import sounds as _sounds
++        sound = _sounds.resolve(db, user, sound_ref)          # 422 if it is not available to this person
+     try:
+         info = probe_bytes(data)          # looks inside the file; None when ffprobe is not installed
+     except BadVideo as e:
+@@ -99,6 +103,8 @@
+     seconds = info.duration_s if info else None
+     dur = int(seconds * 1000) if seconds else (duration_ms if duration_ms and 0 < duration_ms <= 93_000 else None)
+     tagged, skipped = _meta.attach(db, user, reel, prepared, cover_url=cover_url, duration_ms=dur)
++    if sound:
++        _sounds.attach_to_reel(db, reel.id, user.id, sound["ref"])
+     db.commit()
+     db.refresh(reel)
+     out = _present(db, [reel], user.id)[0]
+@@ -142,6 +148,8 @@
+     db.query(UserFollow).filter((UserFollow.follower_id == user_id) | (UserFollow.following_id == user_id)).delete(synchronize_session=False)
+     from app.services import reel_meta as _meta
+     _meta.purge_user(db, user_id)
++    from app.services import sounds as _sounds
++    _sounds.purge_user(db, user_id)
+ 
+ 
+ # ------------------------------------------------------------ feeds
+diff -ruN ba/backend/app/services/sound_rules.py bb/backend/app/services/sound_rules.py
+--- ba/backend/app/services/sound_rules.py	1970-01-01 00:00:00.000000000 +0000
++++ bb/backend/app/services/sound_rules.py	2026-12-19 20:45:37.545502257 +0000
+@@ -0,0 +1,45 @@
++"""Pure rules for Sounds (no database, no web framework)."""
++
++from __future__ import annotations
++
++import re
++
++MAX_SOUND_SECONDS = 90
++MAX_SOUNDS_PER_USER = 100
++MAX_SOUNDS_PER_DAY = 20
++FLAG_AFTER_REPORTS = 3          # different people reporting a PUBLIC sound hides it until an admin looks
++REPORT_REASONS = {"copyright", "inappropriate", "spam", "other"}
++
++_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
++_REF = re.compile(r"^(sound|track):([0-9a-fA-F-]{8,36})$")
++
++
++def clean_title(raw) -> str:
++    t = _CONTROL.sub(" ", str(raw or "")).strip()
++    t = re.sub(r"\s+", " ", t)
++    if not 1 <= len(t) <= 60:
++        raise ValueError("Give your sound a name (up to 60 characters).")
++    return t
++
++
++def parse_ref(raw) -> tuple[str, str] | None:
++    """'sound:<id>' -> ('sound', id). None for anything else (including '')."""
++    m = _REF.match(str(raw or "").strip())
++    return (m.group(1), m.group(2)) if m else None
++
++
++def make_ref(kind: str, ident: str) -> str:
++    return f"{kind}:{ident}"
++
++
++def visibility_for(share: bool, rights: bool) -> str:
++    """Sharing a sound with everyone needs the uploader to confirm they have the right to."""
++    if share and not rights:
++        raise ValueError("To let others use this sound, confirm that you made it or have permission to share it.")
++    return "public" if share else "private"
++
++
++def can_use(*, owner_id: str, viewer_id: str, visibility: str, status: str, is_admin: bool = False) -> bool:
++    if status != "ok":                 # flagged / removed sounds cannot go into new reels (admins can review them)
++        return is_admin
++    return owner_id == viewer_id or visibility == "public" or is_admin
+diff -ruN ba/backend/app/services/sounds.py bb/backend/app/services/sounds.py
+--- ba/backend/app/services/sounds.py	1970-01-01 00:00:00.000000000 +0000
++++ bb/backend/app/services/sounds.py	2026-12-19 20:45:37.545488932 +0000
+@@ -0,0 +1,307 @@
++"""Sounds: upload or record audio and use it under a Reel, like Snapchat Sounds.
++
++* No approval step. A new sound is PRIVATE (only its owner can use it). The owner
++  may share it with everyone, which needs a "this is mine / I have permission" tick.
++* Safety without approval: people can report a shared sound; after
++  FLAG_AFTER_REPORTS different reporters it is hidden from everyone until an admin
++  reviews it, and an admin can remove any sound.
++* The audio is mixed into the video on the phone. A removed sound stops being
++  offered; Reels already published keep their audio (it is part of the video).
++* Files go through save_media, so they live on Cloudinary when it is configured.
++"""
++
++from __future__ import annotations
++
++from datetime import datetime, timedelta, timezone
++
++from sqlalchemy import desc, distinct, func, or_
++from sqlalchemy.orm import Session
++
++from app.models.reel_meta import MusicTrack
++from app.models.reels import Reel
++from app.models.safety import MediaFile, UserReport
++from app.models.sounds import ReelSound, Sound, SoundSave
++from app.models.user import User
++from app.services import sound_rules as rules
++from app.services.media import BadMedia, save_media
++from app.services.reels import ReelError
++from app.services.video_probe import BadVideo, probe_audio_bytes
++
++
++def _now() -> datetime:
++    return datetime.now(timezone.utc)
++
++
++def _row(s: Sound, owner_name: str, viewer_id: str, saved: set[str], uses: dict[str, int] | None = None) -> dict:
++    ref = rules.make_ref("sound", s.id)
++    return {"ref": ref, "kind": "sound", "id": s.id, "title": s.title, "artist": owner_name or "",
++            "duration_ms": s.duration_ms, "media_url": s.media_url, "mine": s.owner_id == viewer_id,
++            "saved": ref in saved, "visibility": s.visibility, "status": s.status, "uses": (uses or {}).get(ref, 0)}
++
++
++def _track_row(t: MusicTrack, saved: set[str], uses: dict[str, int] | None = None) -> dict:
++    ref = rules.make_ref("track", t.id)
++    return {"ref": ref, "kind": "track", "id": t.id, "title": t.title, "artist": t.artist, "duration_ms": t.duration_ms,
++            "media_url": t.media_url, "mine": False, "saved": ref in saved, "visibility": "public", "status": "ok",
++            "uses": (uses or {}).get(ref, 0)}
++
++
++def _saved_refs(db: Session, user_id: str) -> set[str]:
++    return {r for (r,) in db.query(SoundSave.ref).filter(SoundSave.user_id == user_id).all()}
++
++
++def _names(db: Session, ids: set[str]) -> dict[str, str]:
++    return {u.id: u.username for u in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
++
++
++def _like(q: str) -> str:
++    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
++
++
++# ------------------------------------------------------------------ create / delete
++def create(db: Session, user: User, title: str, data: bytes, filename: str, *, share: bool, rights: bool,
++           source: str = "upload") -> dict:
++    try:
++        title = rules.clean_title(title)
++        visibility = rules.visibility_for(share, rights)
++    except ValueError as e:
++        raise ReelError(422, str(e)) from None
++    if db.query(Sound).filter(Sound.owner_id == user.id, Sound.status != "removed").count() >= rules.MAX_SOUNDS_PER_USER:
++        raise ReelError(429, f"You can keep up to {rules.MAX_SOUNDS_PER_USER} sounds. Delete one first.")
++    if db.query(Sound).filter(Sound.owner_id == user.id, Sound.created_at >= _now() - timedelta(days=1)).count() >= rules.MAX_SOUNDS_PER_DAY:
++        raise ReelError(429, "You have added a lot of sounds today. Try again tomorrow.")
++    try:
++        seconds = probe_audio_bytes(data)            # None when ffprobe is not installed
++    except BadVideo as e:
++        raise ReelError(400, str(e)) from None
++    try:
++        url = save_media(db, user.id, data, filename or "sound", only=("audio",))
++    except BadMedia as e:
++        raise ReelError(400, str(e)) from None
++    s = Sound(owner_id=user.id, title=title, media_url=url, duration_ms=int(seconds * 1000) if seconds else None,
++              source="recorded" if source == "recorded" else "upload", visibility=visibility)
++    db.add(s)
++    db.commit()
++    return _row(s, user.username, user.id, set())
++
++
++def _remove_files(db: Session, s: Sound) -> None:
++    if s.media_url.startswith("/media/"):
++        mid = s.media_url[7:].split(".")[0]
++        from app.services import cloud_media
++        cloud_media.forget_ids(db, [mid])
++        db.query(MediaFile).filter(MediaFile.id == mid).delete(synchronize_session=False)
++
++
++def delete(db: Session, actor: User, sound_id: str) -> dict:
++    s = db.get(Sound, sound_id)
++    if not s or s.status == "removed" or (s.owner_id != actor.id and actor.role != "admin"):
++        raise ReelError(404, "Sound not found.")
++    s.status = "removed"
++    _remove_files(db, s)
++    db.query(SoundSave).filter(SoundSave.ref == rules.make_ref("sound", s.id)).delete(synchronize_session=False)
++    db.commit()
++    return {"ok": True}
++
++
++# ------------------------------------------------------------------ resolve / use
++def resolve(db: Session, user: User, ref: str) -> dict:
++    """The sound behind `ref` if this person may use it, else a 422 the app can show."""
++    parsed = rules.parse_ref(ref)
++    if not parsed:
++        raise ReelError(422, "That sound is not available.")
++    kind, ident = parsed
++    if kind == "track":
++        t = db.get(MusicTrack, ident)
++        if not t or not t.active:
++            raise ReelError(422, "That sound is not available.")
++        return _track_row(t, set())
++    s = db.get(Sound, ident)
++    if not s or not rules.can_use(owner_id=s.owner_id, viewer_id=user.id, visibility=s.visibility, status=s.status,
++                                  is_admin=user.role == "admin"):
++        raise ReelError(422, "That sound is not available.")
++    return _row(s, (db.get(User, s.owner_id).username if db.get(User, s.owner_id) else ""), user.id, set())
++
++
++def attach_to_reel(db: Session, reel_id: str, user_id: str, ref: str) -> None:
++    db.add(ReelSound(reel_id=reel_id, ref=ref, user_id=user_id))
++
++
++def for_reels(db: Session, reel_ids: list[str]) -> dict[str, dict]:
++    """{reel_id: {ref, title, artist}} for the Reels that use a sound (3 queries)."""
++    if not reel_ids:
++        return {}
++    links = db.query(ReelSound).filter(ReelSound.reel_id.in_(reel_ids)).all()
++    if not links:
++        return {}
++    sids = {rules.parse_ref(l.ref)[1] for l in links if rules.parse_ref(l.ref) and l.ref.startswith("sound:")}
++    tids = {rules.parse_ref(l.ref)[1] for l in links if rules.parse_ref(l.ref) and l.ref.startswith("track:")}
++    sounds = {s.id: s for s in db.query(Sound).filter(Sound.id.in_(sids)).all()} if sids else {}
++    tracks = {t.id: t for t in db.query(MusicTrack).filter(MusicTrack.id.in_(tids)).all()} if tids else {}
++    names = _names(db, {s.owner_id for s in sounds.values()})
++    out = {}
++    for l in links:
++        kind, ident = rules.parse_ref(l.ref) or (None, None)
++        if kind == "sound" and ident in sounds:
++            s = sounds[ident]
++            if s.status == "removed":
++                out[l.reel_id] = {"ref": l.ref, "title": "Original sound", "artist": ""}
++            else:
++                out[l.reel_id] = {"ref": l.ref, "title": s.title, "artist": names.get(s.owner_id, "")}
++        elif kind == "track" and ident in tracks:
++            out[l.reel_id] = {"ref": l.ref, "title": tracks[ident].title, "artist": tracks[ident].artist}
++    return out
++
++
++# ------------------------------------------------------------------ picker lists
++def _uses(db: Session, refs: list[str]) -> dict[str, int]:
++    if not refs:
++        return {}
++    return {r: n for r, n in db.query(ReelSound.ref, func.count(distinct(ReelSound.reel_id)))
++            .filter(ReelSound.ref.in_(refs)).group_by(ReelSound.ref).all()}
++
++
++def list_sounds(db: Session, user: User, tab: str, q: str = "", limit: int = 40) -> list[dict]:
++    limit = max(1, min(limit, 60))
++    q = str(q or "").strip()[:60]
++    saved = _saved_refs(db, user.id)
++    rows: list[dict] = []
++
++    def sounds_from(query):
++        got = query.limit(limit).all()
++        names = _names(db, {s.owner_id for s in got})
++        uses = _uses(db, [rules.make_ref("sound", s.id) for s in got])
++        return [_row(s, names.get(s.owner_id, ""), user.id, saved, uses) for s in got]
++
++    visible = or_(Sound.owner_id == user.id, Sound.visibility == "public")
++    if tab == "featured":
++        tq = db.query(MusicTrack).filter(MusicTrack.active.is_(True))
++        if q:
++            tq = tq.filter(or_(MusicTrack.title.ilike(_like(q), escape="\\"), MusicTrack.artist.ilike(_like(q), escape="\\")))
++        rows = [_track_row(t, saved) for t in tq.order_by(MusicTrack.title).limit(limit).all()]
++    elif tab == "mine":
++        sq = db.query(Sound).filter(Sound.owner_id == user.id, Sound.status != "removed")
++        if q:
++            sq = sq.filter(Sound.title.ilike(_like(q), escape="\\"))
++        rows = sounds_from(sq.order_by(Sound.created_at.desc()))
++    elif tab == "saved":
++        refs = [r for (r,) in db.query(SoundSave.ref).filter(SoundSave.user_id == user.id).order_by(SoundSave.created_at.desc()).limit(200).all()]
++        rows = _by_refs(db, user, refs, saved)
++        if q:
++            rows = [r for r in rows if q.casefold() in (r["title"] + " " + r["artist"]).casefold()]
++    elif tab == "recents":
++        refs = []
++        for (r,) in db.query(ReelSound.ref).filter(ReelSound.user_id == user.id).order_by(ReelSound.created_at.desc()).limit(100).all():
++            if r not in refs:
++                refs.append(r)
++        rows = _by_refs(db, user, refs[:limit], saved)
++        if q:
++            rows = [r for r in rows if q.casefold() in (r["title"] + " " + r["artist"]).casefold()]
++    elif tab == "trending":
++        since = _now() - timedelta(days=7)
++        top = (db.query(ReelSound.ref, func.count(distinct(ReelSound.user_id)).label("creators"),
++                        func.count(distinct(ReelSound.reel_id)).label("reels"))
++               .filter(ReelSound.created_at >= since)
++               .group_by(ReelSound.ref).order_by(desc("creators"), desc("reels")).limit(60).all())
++        rows = _by_refs(db, user, [r for r, _c, _n in top], saved, public_only=True)
++        if q:
++            rows = [r for r in rows if q.casefold() in (r["title"] + " " + r["artist"]).casefold()]
++    else:
++        raise ReelError(422, "Unknown tab.")
++    return rows[:limit]
++
++
++def _by_refs(db: Session, user: User, refs: list[str], saved: set[str], public_only: bool = False) -> list[dict]:
++    """Rows for `refs`, in that order, leaving out anything this person may not use."""
++    sids = [rules.parse_ref(r)[1] for r in refs if r.startswith("sound:") and rules.parse_ref(r)]
++    tids = [rules.parse_ref(r)[1] for r in refs if r.startswith("track:") and rules.parse_ref(r)]
++    sounds = {s.id: s for s in db.query(Sound).filter(Sound.id.in_(sids)).all()} if sids else {}
++    tracks = {t.id: t for t in db.query(MusicTrack).filter(MusicTrack.id.in_(tids), MusicTrack.active.is_(True)).all()} if tids else {}
++    names = _names(db, {s.owner_id for s in sounds.values()})
++    uses = _uses(db, refs)
++    out = []
++    for r in refs:
++        p = rules.parse_ref(r)
++        if not p:
++            continue
++        kind, ident = p
++        if kind == "track" and ident in tracks:
++            out.append(_track_row(tracks[ident], saved, uses))
++        elif kind == "sound" and ident in sounds:
++            s = sounds[ident]
++            ok = rules.can_use(owner_id=s.owner_id, viewer_id=user.id, visibility=s.visibility, status=s.status,
++                               is_admin=False)
++            if ok and (not public_only or s.visibility == "public"):
++                out.append(_row(s, names.get(s.owner_id, ""), user.id, saved, uses))
++    return out
++
++
++# ------------------------------------------------------------------ save / report
++def save(db: Session, user: User, ref: str) -> dict:
++    resolve(db, user, ref)                                   # must be usable by this person
++    if db.get(SoundSave, (user.id, ref)) is None:
++        if db.query(SoundSave).filter(SoundSave.user_id == user.id).count() >= 200:
++            raise ReelError(429, "You have saved a lot of sounds. Remove one first.")
++        db.add(SoundSave(user_id=user.id, ref=ref))
++        db.commit()
++    return {"ok": True}
++
++
++def unsave(db: Session, user: User, ref: str) -> dict:
++    db.query(SoundSave).filter(SoundSave.user_id == user.id, SoundSave.ref == ref).delete(synchronize_session=False)
++    db.commit()
++    return {"ok": True}
++
++
++def report(db: Session, reporter: User, sound_id: str, reason: str, details: str = "") -> dict:
++    s = db.get(Sound, sound_id)
++    if not s or s.status == "removed" or not (s.visibility == "public" or s.owner_id == reporter.id):
++        raise ReelError(404, "Sound not found.")
++    if s.owner_id == reporter.id:
++        raise ReelError(400, "You cannot report your own sound.")
++    reason = reason if reason in rules.REPORT_REASONS else "other"
++    dup = db.query(UserReport).filter(UserReport.reporter_id == reporter.id, UserReport.target_type == "sound",
++                                      UserReport.target_id == s.id).first()
++    if dup is None:
++        db.add(UserReport(reporter_id=reporter.id, target_type="sound", target_id=s.id, reported_user_id=s.owner_id,
++                          reason=reason, details=str(details or "")[:500]))
++        db.flush()
++        n = db.query(UserReport).filter(UserReport.target_type == "sound", UserReport.target_id == s.id).count()
++        if n >= rules.FLAG_AFTER_REPORTS and s.status == "ok":
++            s.status = "flagged"            # hidden from everyone until an admin reviews it
++    db.commit()
++    return {"ok": True}
++
++
++def review(db: Session, admin: User, sound_id: str, action: str) -> dict:
++    """Admin decision on a flagged sound: 'restore' or 'remove'."""
++    if admin.role != "admin":
++        raise ReelError(403, "Only admins can do this.")
++    s = db.get(Sound, sound_id)
++    if not s:
++        raise ReelError(404, "Sound not found.")
++    if action == "restore":
++        s.status = "ok"
++        db.commit()
++        return {"ok": True}
++    if action == "remove":
++        return delete(db, admin, sound_id)
++    raise ReelError(422, "Action must be restore or remove.")
++
++
++def reels_using(db: Session, viewer: User, ref: str, limit: int = 40) -> list[dict]:
++    from app.services import reel_meta
++    if not rules.parse_ref(ref):
++        raise ReelError(422, "That sound is not available.")
++    q = db.query(Reel).filter(Reel.id.in_(db.query(ReelSound.reel_id).filter(ReelSound.ref == ref)))
++    return reel_meta._rank(db, viewer, q, limit)
++
++
++def purge_user(db: Session, user_id: str) -> None:
++    """Account deletion: remove the person's sounds, saves and sound links."""
++    for s in db.query(Sound).filter(Sound.owner_id == user_id).all():
++        _remove_files(db, s)
++        db.query(SoundSave).filter(SoundSave.ref == rules.make_ref("sound", s.id)).delete(synchronize_session=False)
++        db.delete(s)
++    db.query(SoundSave).filter(SoundSave.user_id == user_id).delete(synchronize_session=False)
++    db.query(ReelSound).filter(ReelSound.user_id == user_id).delete(synchronize_session=False)
+diff -ruN ba/backend/app/services/video_probe.py bb/backend/app/services/video_probe.py
+--- ba/backend/app/services/video_probe.py	2026-12-19 20:45:37.531969864 +0000
++++ bb/backend/app/services/video_probe.py	2026-12-19 20:45:37.545445455 +0000
+@@ -109,3 +109,52 @@
+             os.remove(path)
+         except OSError:
+             pass
++
++
++# ------------------------------------------------------------------ audio files (Sounds)
++MAX_AUDIO_SECONDS = 93.0
++
++
++def parse_audio_probe(raw: dict) -> float:
++    """Length in seconds of an audio file, or BadVideo if it is not usable audio."""
++    streams = raw.get("streams") or []
++    if not streams or len(streams) > MAX_STREAMS or not any(s.get("codec_type") == "audio" for s in streams):
++        raise BadVideo("This file has no sound in it.")
++    for src in (raw.get("format") or {}, next(s for s in streams if s.get("codec_type") == "audio")):
++        try:
++            d = float(src.get("duration"))
++            if d > 0:
++                if d > MAX_AUDIO_SECONDS:
++                    raise BadVideo("A sound can be up to 90 seconds long.")
++                return d
++        except (TypeError, ValueError):
++            continue
++    raise BadVideo("Could not read how long this sound is.")
++
++
++def probe_audio_bytes(data: bytes) -> float | None:
++    """Validate audio bytes. Returns the length in seconds, or None when ffprobe is not installed."""
++    exe = shutil.which("ffprobe")
++    if not exe:
++        return None
++    fd, path = tempfile.mkstemp(suffix=".bin")
++    try:
++        with os.fdopen(fd, "wb") as f:
++            f.write(data)
++        try:
++            out = subprocess.run([exe, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path],
++                                 capture_output=True, timeout=PROBE_TIMEOUT_S, check=False)
++        except subprocess.TimeoutExpired:
++            raise BadVideo("This file took too long to check.") from None
++        if out.returncode != 0:
++            raise BadVideo("This audio file is damaged or unsupported.")
++        try:
++            raw = json.loads(out.stdout or b"{}")
++        except ValueError:
++            raise BadVideo("This audio file is damaged or unsupported.") from None
++        return parse_audio_probe(raw)
++    finally:
++        try:
++            os.remove(path)
++        except OSError:
++            pass
+diff -ruN ba/backend/tests/test_reel_meta_api.py bb/backend/tests/test_reel_meta_api.py
+--- ba/backend/tests/test_reel_meta_api.py	2026-12-19 20:45:37.535553066 +0000
++++ bb/backend/tests/test_reel_meta_api.py	2026-12-19 20:45:37.546403124 +0000
+@@ -366,16 +366,17 @@
+ 
+ 
+ # ----------------------------------------------------------------- music
+-def test_music_is_admin_only_and_needs_a_license(env, files):
++def test_featured_music_is_admin_only_and_needs_no_license(env, files):
+     c = env["c"]
+     up = lambda who, **f: c.post("/api/v1/admin/reel-music", data={"title": "Sunrise", "artist": "Me", "license": "CC0", **f},
+                                  files={"file": ("t.wav", files["wav"], "audio/wav")}, headers=H(env, who))
+     assert up("alice").status_code == 403
+-    assert up("root", license="").status_code in (422, 422)
+-    ok = up("root")
++    assert up("root", license="").status_code == 200           # no license / approval step any more
++    ok = up("root", license="CC0")
++    c.delete(f"/api/v1/admin/reel-music/{ok.json()['id']}", headers=H(env, "root"))
+     assert ok.status_code == 200, ok.text
+     tracks = c.get("/api/v1/reels/music", headers=H(env, "bob")).json()["tracks"]
+-    assert [t["title"] for t in tracks] == ["Sunrise"] and tracks[0]["license"] == "CC0"
++    assert [t["title"] for t in tracks] == ["Sunrise"]
+     assert c.post("/api/v1/admin/reel-music", data={"title": "x", "license": "CC0"}, files={"file": ("t.mp4", files["ok"], "video/mp4")}, headers=H(env, "root")).status_code == 400
+     assert c.delete(f"/api/v1/admin/reel-music/{tracks[0]['id']}", headers=H(env, "bob")).status_code == 403
+     assert c.delete(f"/api/v1/admin/reel-music/{tracks[0]['id']}", headers=H(env, "root")).status_code == 200
+diff -ruN ba/backend/tests/test_sounds_api.py bb/backend/tests/test_sounds_api.py
+--- ba/backend/tests/test_sounds_api.py	1970-01-01 00:00:00.000000000 +0000
++++ bb/backend/tests/test_sounds_api.py	2026-12-19 20:45:37.546477149 +0000
+@@ -0,0 +1,241 @@
++"""Sounds: upload / record, share, use under a Reel, trending, report and takedown.
++Run:  pytest tests/test_sounds_api.py -q   (needs ffmpeg for the sample files)"""
++import os
++import shutil
++import subprocess
++import wave
++
++import pytest
++
++os.environ.setdefault("DATABASE_URL", "sqlite:///./_pytest_unused.db")
++os.environ.setdefault("SECRET_KEY", "dev-secret-test")
++
++from fastapi import Depends, FastAPI, Header                   # noqa: E402
++from fastapi.testclient import TestClient                      # noqa: E402
++from sqlalchemy import create_engine                           # noqa: E402
++from sqlalchemy.orm import sessionmaker                        # noqa: E402
++from sqlalchemy.pool import StaticPool                         # noqa: E402
++
++from app import models                                         # noqa: F401,E402
++from app.database import Base, get_db                          # noqa: E402
++from app.deps import get_current_user                          # noqa: E402
++from app.models.reels import Reel                              # noqa: E402
++from app.models.safety import MediaFile                        # noqa: E402
++from app.models.sounds import ReelSound, Sound, SoundSave      # noqa: E402
++from app.models.user import User                               # noqa: E402
++from app.routers import reel_discovery, reels, sounds as sounds_router  # noqa: E402
++from app.services import ratelimit, sound_rules as rules       # noqa: E402
++
++pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
++
++
++def _wav(path, seconds):
++    with wave.open(str(path), "wb") as w:
++        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\x01\x02" * 8000 * seconds)
++    return path.read_bytes()
++
++
++@pytest.fixture(scope="module")
++def files(tmp_path_factory):
++    d = tmp_path_factory.mktemp("s")
++    mp4 = d / "v.mp4"
++    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t", "1", "-c:v", "mpeg4", str(mp4)], check=True)
++    return {"wav": _wav(d / "a.wav", 3), "long": _wav(d / "long.wav", 100), "mp4": mp4.read_bytes()}
++
++
++@pytest.fixture()
++def env():
++    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
++    Base.metadata.create_all(engine)
++    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
++    app = FastAPI()
++    for r in (reels.router, reel_discovery.router, sounds_router.router):
++        app.include_router(r)
++
++    def _db():
++        s = Session()
++        try:
++            yield s
++        finally:
++            s.close()
++
++    app.dependency_overrides[get_db] = _db
++    app.dependency_overrides[get_current_user] = lambda x_user=Header(...), db=Depends(_db): db.get(User, x_user)
++    ratelimit._hits.clear()
++    s = Session()
++    ids = {}
++    for n in ("alice", "bob", "cara", "dan", "eve", "root"):
++        u = User(email=f"{n}@x.io", username=n, password_hash="x", role="admin" if n == "root" else "user")
++        s.add(u); s.flush(); ids[n] = u.id
++    s.commit()
++    yield {"c": TestClient(app), "S": Session, "u": ids}
++    engine.dispose()
++
++
++H = lambda env, who: {"X-User": env["u"][who]}
++
++
++def new_sound(env, files, who="alice", title="Beat 1", share=False, rights=False, key="wav", **kw):
++    return env["c"].post("/api/v1/sounds", data={"title": title, "share": str(share).lower(), "rights": str(rights).lower(), **kw},
++                         files={"file": ("s.wav" if key == "wav" else "s.mp4", files[key], "audio/wav")}, headers=H(env, who))
++
++
++def reel(env, files, who="alice", caption="hi", **form):
++    return env["c"].post("/api/v1/reels", data={"caption": caption, **form}, files={"file": ("c.mp4", files["mp4"], "video/mp4")}, headers=H(env, who))
++
++
++def tab(env, who, name, **p):
++    r = env["c"].get("/api/v1/sounds", params={"tab": name, **p}, headers=H(env, who))
++    assert r.status_code == 200, r.text
++    return r.json()["sounds"]
++
++
++# ----------------------------------------------------------------- rules
++def test_rules():
++    assert rules.clean_title("  My   beat\n") == "My beat"
++    for bad in ("", "   ", "x" * 61):
++        with pytest.raises(ValueError):
++            rules.clean_title(bad)
++    assert rules.parse_ref("sound:abcdef12-3456") == ("sound", "abcdef12-3456") and rules.parse_ref("track:abcdef12") == ("track", "abcdef12")
++    assert rules.parse_ref("") is None and rules.parse_ref("evil:1234567890") is None and rules.parse_ref("sound:../../x") is None
++    assert rules.visibility_for(False, False) == "private" and rules.visibility_for(True, True) == "public"
++    with pytest.raises(ValueError):
++        rules.visibility_for(True, False)
++    ok = dict(owner_id="o", viewer_id="v", visibility="public", status="ok")
++    assert rules.can_use(**ok) and not rules.can_use(**{**ok, "visibility": "private"}) and rules.can_use(**{**ok, "viewer_id": "o", "visibility": "private"})
++    assert not rules.can_use(**{**ok, "status": "flagged"}) and not rules.can_use(**{**ok, "viewer_id": "o", "status": "removed"})
++    assert rules.can_use(**{**ok, "status": "flagged"}, is_admin=True)
++
++
++# ----------------------------------------------------------------- creating
++def test_new_sounds_need_no_approval_and_start_private(env, files):
++    r = new_sound(env, files)
++    assert r.status_code == 200, r.text
++    j = r.json()
++    assert j["visibility"] == "private" and j["mine"] and j["artist"] == "alice" and 2500 <= j["duration_ms"] <= 3500
++    assert [s["title"] for s in tab(env, "alice", "mine")] == ["Beat 1"]
++    for tb in ("mine", "saved", "recents", "trending", "featured"):
++        assert tab(env, "bob", tb) == [], tb                                       # nobody else sees a private sound
++
++
++def test_sharing_needs_the_rights_tick(env, files):
++    assert new_sound(env, files, share=True).status_code == 422
++    assert new_sound(env, files, share=True, rights=True, title="Shared").json()["visibility"] == "public"
++    assert new_sound(env, files, title="  ").status_code == 422
++
++
++def test_bad_files_and_limits(env, files):
++    assert env["c"].post("/api/v1/sounds", data={"title": "x"}, files={"file": ("a.wav", b"not audio at all", "audio/wav")}, headers=H(env, "alice")).status_code == 400
++    r = new_sound(env, files, key="long")
++    assert r.status_code == 400 and "90 seconds" in r.json()["detail"]
++    assert new_sound(env, files, key="mp4").status_code == 400                      # a video file is not a sound
++    with env["S"]() as s:
++        assert s.query(Sound).count() == 0 and s.query(MediaFile).count() == 0
++    for i in range(20):
++        assert new_sound(env, files, title=f"s{i}").status_code == 200
++    assert new_sound(env, files, title="one too many").status_code == 429
++
++
++# ----------------------------------------------------------------- using in a reel
++def test_reel_with_my_sound_and_recents(env, files):
++    ref = new_sound(env, files).json()["ref"]
++    j = reel(env, files, sound_ref=ref).json()
++    assert j["sound"] == {"ref": ref, "title": "Beat 1", "artist": "alice"}
++    assert [s["ref"] for s in tab(env, "alice", "recents")] == [ref]
++    assert reel(env, files, caption="plain").json()["sound"] is None
++
++
++def test_someone_elses_private_sound_cannot_be_used(env, files):
++    ref = new_sound(env, files).json()["ref"]
++    r = reel(env, files, who="bob", sound_ref=ref)
++    assert r.status_code == 422 and "not available" in r.json()["detail"]
++    for bad in ("sound:00000000-0000-0000-0000-000000000000", "track:nope1234", "junk", "sound:../x"):
++        assert reel(env, files, who="bob", sound_ref=bad).status_code == 422
++    with env["S"]() as s:
++        assert s.query(Reel).count() == 0 and s.query(ReelSound).count() == 0       # nothing half-saved
++
++
++def test_shared_sound_trending_save_and_creators_not_plays(env, files):
++    hit = new_sound(env, files, share=True, rights=True, title="Hit").json()["ref"]
++    solo = new_sound(env, files, who="bob", share=True, rights=True, title="Solo").json()["ref"]
++    private = new_sound(env, files, who="alice", title="Secret").json()["ref"]
++    assert reel(env, files, who="bob", caption="b1", sound_ref=hit).status_code == 200          # others can use a shared sound
++    assert reel(env, files, who="cara", caption="c1", sound_ref=hit).status_code == 200
++    for i in range(3):                                                                           # one account repeating a sound
++        assert reel(env, files, who="bob", caption=f"s{i}", sound_ref=solo).status_code == 200
++    reel(env, files, who="alice", caption="mine", sound_ref=private)
++    t = tab(env, "dan", "trending")
++    assert [s["ref"] for s in t] == [hit, solo] and t[0]["uses"] == 2                            # 2 creators beat 1 creator
++    assert private not in [s["ref"] for s in t]                                                  # private never trends
++    c = env["c"]
++    assert c.post(f"/api/v1/sounds/{hit}/save", headers=H(env, "dan")).status_code == 200
++    assert [s["ref"] for s in tab(env, "dan", "saved")] == [hit] and tab(env, "dan", "saved")[0]["saved"]
++    assert c.post(f"/api/v1/sounds/{private}/save", headers=H(env, "dan")).status_code == 422    # cannot save what you cannot use
++    assert c.delete(f"/api/v1/sounds/{hit}/save", headers=H(env, "dan")).status_code == 200
++    assert tab(env, "dan", "saved") == []
++    assert tab(env, "dan", "trending", q="hit")[0]["ref"] == hit and tab(env, "dan", "trending", q="zzz") == []
++    assert c.get("/api/v1/sounds", params={"tab": "bogus"}, headers=H(env, "dan")).status_code == 422
++
++
++def test_reels_using_a_sound(env, files):
++    ref = new_sound(env, files, share=True, rights=True).json()["ref"]
++    rid = reel(env, files, who="bob", sound_ref=ref).json()["id"]
++    got = env["c"].get(f"/api/v1/discover/sound/{ref}", headers=H(env, "cara")).json()["reels"]
++    assert [r["id"] for r in got] == [rid] and got[0]["sound"]["title"] == "Beat 1"
++    assert env["c"].get("/api/v1/discover/sound/junk", headers=H(env, "cara")).status_code == 422
++
++
++# ----------------------------------------------------------------- safety
++def test_reports_hide_a_shared_sound_until_an_admin_decides(env, files):
++    ref = new_sound(env, files, share=True, rights=True, title="Song").json()["ref"]
++    sid = ref.split(":")[1]
++    c = env["c"]
++    assert c.post(f"/api/v1/sounds/{sid}/report", json={"reason": "copyright"}, headers=H(env, "alice")).status_code == 400   # not your own
++    private = new_sound(env, files, title="P").json()["ref"].split(":")[1]
++    assert c.post(f"/api/v1/sounds/{private}/report", json={"reason": "spam"}, headers=H(env, "bob")).status_code == 404       # cannot even see it
++    for who in ("bob", "bob", "cara"):                                                                                         # same person twice counts once
++        assert c.post(f"/api/v1/sounds/{sid}/report", json={"reason": "copyright"}, headers=H(env, who)).status_code == 200
++    assert [s["ref"] for s in tab(env, "dan", "trending")] == [] and reel(env, files, who="dan", sound_ref=ref).status_code == 200
++    assert c.post(f"/api/v1/sounds/{sid}/report", json={"reason": "copyright"}, headers=H(env, "dan")).status_code == 200      # 3rd different reporter
++    assert reel(env, files, who="eve", sound_ref=ref).status_code == 422                                                       # now hidden
++    mine = tab(env, "alice", "mine")
++    assert any(s["ref"] == ref and s["status"] == "flagged" for s in mine)                                                      # owner can see why
++    assert c.post(f"/api/v1/admin/sounds/{sid}/review", json={"action": "restore"}, headers=H(env, "bob")).status_code == 403
++    assert c.post(f"/api/v1/admin/sounds/{sid}/review", json={"action": "restore"}, headers=H(env, "root")).status_code == 200
++    assert reel(env, files, who="eve", caption="again", sound_ref=ref).status_code == 200
++
++
++def test_removing_a_sound_keeps_existing_reels_but_stops_new_use(env, files):
++    ref = new_sound(env, files, share=True, rights=True).json()["ref"]
++    sid = ref.split(":")[1]
++    rid = reel(env, files, who="bob", sound_ref=ref).json()["id"]
++    env["c"].post(f"/api/v1/sounds/{ref}/save", headers=H(env, "cara"))
++    assert env["c"].delete(f"/api/v1/sounds/{sid}", headers=H(env, "bob")).status_code == 404       # not the owner
++    assert env["c"].delete(f"/api/v1/sounds/{sid}", headers=H(env, "alice")).status_code == 200
++    with env["S"]() as s:
++        assert s.query(SoundSave).count() == 0 and s.query(MediaFile).count() == 1                    # only the reel video is left
++    assert reel(env, files, who="cara", sound_ref=ref).status_code == 422
++    assert tab(env, "cara", "saved") == [] and tab(env, "alice", "mine") == []
++    r = env["c"].get(f"/api/v1/reels/item/{rid}", headers=H(env, "cara")).json()
++    assert r["sound"]["title"] == "Original sound"                                                    # the reel stays; the label is generic
++
++
++def test_featured_tracks_need_no_license_and_work_in_reels(env, files):
++    r = env["c"].post("/api/v1/admin/reel-music", data={"title": "Lagos Nights", "artist": "House band"},
++                      files={"file": ("t.wav", files["wav"], "audio/wav")}, headers=H(env, "root"))
++    assert r.status_code == 200, r.text
++    f = tab(env, "bob", "featured")
++    assert [s["title"] for s in f] == ["Lagos Nights"] and f[0]["kind"] == "track"
++    assert reel(env, files, who="bob", sound_ref=f[0]["ref"]).json()["sound"]["title"] == "Lagos Nights"
++    assert [s["title"] for s in tab(env, "bob", "recents")] == ["Lagos Nights"]
++
++
++def test_deleting_a_reel_and_an_account_clean_up(env, files):
++    ref = new_sound(env, files, share=True, rights=True).json()["ref"]
++    rid = reel(env, files, who="bob", sound_ref=ref).json()["id"]
++    env["c"].delete(f"/api/v1/reels/{rid}", headers=H(env, "bob"))
++    with env["S"]() as s:
++        assert s.query(ReelSound).count() == 0
++        from app.services import sounds
++        sounds.purge_user(s, env["u"]["alice"]); s.commit()
++        assert s.query(Sound).count() == 0 and s.query(MediaFile).count() == 0
