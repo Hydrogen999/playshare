@@ -830,7 +830,7 @@ async function submitStepUp() {
 function cancelStepUp() { $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.reject(new ApiError(0, "Cancelled.")); }
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes]");
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
   if (!t) return;
   const d = t.dataset;
   try {
