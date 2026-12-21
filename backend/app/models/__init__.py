@@ -41,3 +41,11 @@ from app.models.verification import (  # noqa: F401
 from app.models.reel_meta import (  # noqa: F401
     MusicTrack, ReelHashtag, ReelMeta, ReelTag, ReelTagSetting,
 )
+
+from app.models.cloud_media import CloudDeleteQueue, CloudMedia  # noqa: F401
+
+from app.models.sounds import ReelSound, Sound, SoundSave  # noqa: F401
+
+from app.models.ops import (  # noqa: F401,E402
+    Announcement, AppSetting, Challenge, FeaturedSound, HashtagRule, PartnerGrant, Sanction, Takedown,
+)

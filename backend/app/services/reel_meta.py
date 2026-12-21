@@ -59,6 +59,8 @@ def meta_for(db: Session, reel_ids: list[str], hidden: set[str] | frozenset = fr
         u = users.get(t.tagged_user_id)
         if u is not None:
             people[t.reel_id].append({"id": t.id, "user_id": u.id, "username": u.username, "mine": u.id == viewer_id})
+    from app.services import sounds as _sounds           # local import: sounds imports ReelError via reels
+    sound_of = _sounds.for_reels(db, reel_ids)
     out = {}
     for rid in reel_ids:
         m = metas.get(rid)
@@ -69,6 +71,7 @@ def meta_for(db: Session, reel_ids: list[str], hidden: set[str] | frozenset = fr
             "duration_ms": m.duration_ms if m else None,
             "hashtags": tags.get(rid, []),
             "tags": people.get(rid, []),
+            "sound": sound_of.get(rid),
         }
     return out
 
@@ -376,8 +379,17 @@ def trending_hashtags(db: Session, limit: int = 20, hours: int = 72) -> list[dic
             .filter(ReelHashtag.created_at >= since, or_(ReelMeta.reel_id.is_(None), ReelMeta.visibility == "public"))
             .group_by(ReelHashtag.tag)
             .order_by(desc("creators"), desc("reels"), ReelHashtag.tag)
-            .limit(max(1, min(limit, 50))).all())
-    return [{"tag": r.tag, "creators": r.creators, "reels": r.reels} for r in rows]
+            .limit(max(1, min(limit, 50)) + 30).all())
+    from app.models.ops import HashtagRule          # admin curation: banned never shows, pinned always on top
+    rules_ = {r.tag: r for r in db.query(HashtagRule).all()}
+    out = [{"tag": r.tag, "creators": r.creators, "reels": r.reels} for r in rows if getattr(rules_.get(r.tag), "state", "") != "banned"]
+    pinned = [{"tag": r.tag, "creators": 0, "reels": 0, "pinned": True} for r in sorted(rules_.values(), key=lambda x: x.position) if r.state == "pinned"]
+    for p in pinned:
+        for o in out:
+            if o["tag"] == p["tag"]:
+                p["creators"], p["reels"] = o["creators"], o["reels"]
+    out = pinned + [o for o in out if o["tag"] not in {p["tag"] for p in pinned}]
+    return out[:max(1, min(limit, 50))]
 
 
 def tagged_reels(db: Session, viewer: User, user_id: str) -> list[dict]:
@@ -399,9 +411,13 @@ def purge(db: Session, reel_ids: list[str]) -> None:
     covers = [m.cover_url for m in db.query(ReelMeta).filter(ReelMeta.reel_id.in_(reel_ids)).all() if m.cover_url]
     mids = [c[7:].split(".")[0] for c in covers if c.startswith("/media/")]
     if mids:
+        from app.services import cloud_media
+        cloud_media.forget_ids(db, mids)
         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
     for model in (ReelMeta, ReelHashtag, ReelTag):
         db.query(model).filter(model.reel_id.in_(reel_ids)).delete(synchronize_session=False)
+    from app.models.sounds import ReelSound
+    db.query(ReelSound).filter(ReelSound.reel_id.in_(reel_ids)).delete(synchronize_session=False)
 
 
 def purge_user(db: Session, user_id: str) -> None:
@@ -420,8 +436,8 @@ def add_music(db: Session, admin: User, title: str, artist: str, license_: str, 
     if admin.role != "admin":
         raise ReelError(403, "Only admins can add music.")
     title, license_ = str(title or "").strip()[:80], str(license_ or "").strip()[:120]
-    if not title or not license_:
-        raise ReelError(422, "A title and the license (where you may use this track) are required.")
+    if not title:
+        raise ReelError(422, "A title is required.")
     try:
         url = save_media(db, admin.id, data, filename, only=("audio",))
     except BadMedia as e:

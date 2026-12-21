@@ -95,7 +95,18 @@ def save_media(db: Session, owner_id: str, data: bytes, filename: str = "", *, o
         raise BadMedia("Daily upload limit reached. Try again tomorrow.")
 
     mid = secrets.token_hex(16)
-    db.add(MediaFile(id=mid, owner_id=owner_id, mime=mime, ext=ext, size=len(data), data=data))
+    stored = data
+    from app.services import cloud_media
+    if cloud_media.enabled():
+        try:
+            public_id, rtype, url = cloud_media.upload(data, mid, kind, f"{mid}.{ext}")
+            cloud_media.register(db, mid, public_id, rtype, url)
+            stored = b""        # the bytes live on Cloudinary, not in the database
+        except cloud_media.CloudError as e:
+            # Never lose an upload because the CDN is down: keep it in the database instead.
+            import logging
+            logging.getLogger("cloud_media").warning("falling back to database storage: %s", e)
+    db.add(MediaFile(id=mid, owner_id=owner_id, mime=mime, ext=ext, size=len(data), data=stored))
     db.flush()
     return f"/media/{mid}.{ext}"
 

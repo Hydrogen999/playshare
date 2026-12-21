@@ -74,16 +74,21 @@ def _present(db: Session, reels: list[Reel], viewer_id: str) -> list[dict]:
 # ------------------------------------------------------------ posting
 def create_reel(db: Session, user: User, caption: str, data: bytes, filename: str, allow_download: bool, *,
                 category=None, hashtags=None, tagged_ids=None, visibility: str = "public",
-                cover: bytes | None = None, cover_name: str = "", duration_ms: int | None = None) -> dict:
+                cover: bytes | None = None, cover_name: str = "", duration_ms: int | None = None, sound_ref: str = "") -> dict:
     from app.services import reel_meta as _meta
     from app.services.video_probe import BadVideo, probe_bytes
 
     recent = db.query(Reel).filter(Reel.user_id == user.id, Reel.created_at >= _now() - timedelta(days=1)).count()
-    if recent >= rules.MAX_REELS_PER_DAY:
+    from app.services import ops as _ops
+    if recent >= int(_ops.get("limits")["reels_per_day"]):
         raise ReelError(429, "You have reached today's reel limit.")
     caption = rules.clean_caption(caption)
     prepared = _meta.prepare(caption, category, hashtags, tagged_ids, visibility)    # 422 on bad input
     _meta.check_not_spam(db, user, caption)
+    sound = None
+    if sound_ref:
+        from app.services import sounds as _sounds
+        sound = _sounds.resolve(db, user, sound_ref)          # 422 if it is not available to this person
     try:
         info = probe_bytes(data)          # looks inside the file; None when ffprobe is not installed
     except BadVideo as e:
@@ -99,6 +104,8 @@ def create_reel(db: Session, user: User, caption: str, data: bytes, filename: st
     seconds = info.duration_s if info else None
     dur = int(seconds * 1000) if seconds else (duration_ms if duration_ms and 0 < duration_ms <= 93_000 else None)
     tagged, skipped = _meta.attach(db, user, reel, prepared, cover_url=cover_url, duration_ms=dur)
+    if sound:
+        _sounds.attach_to_reel(db, reel.id, user.id, sound["ref"])
     db.commit()
     db.refresh(reel)
     out = _present(db, [reel], user.id)[0]
@@ -116,6 +123,8 @@ def _remove(db: Session, reels: list[Reel]) -> None:
         db.query(model).filter(model.reel_id.in_(ids)).delete(synchronize_session=False)
     db.query(ReelComment).filter(ReelComment.reel_id.in_(ids)).delete(synchronize_session=False)
     if mids:
+        from app.services import cloud_media
+        cloud_media.forget_ids(db, mids)
         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
     from app.services import reel_meta as _meta
     _meta.purge(db, ids)
@@ -140,6 +149,8 @@ def purge_user(db: Session, user_id: str) -> None:
     db.query(UserFollow).filter((UserFollow.follower_id == user_id) | (UserFollow.following_id == user_id)).delete(synchronize_session=False)
     from app.services import reel_meta as _meta
     _meta.purge_user(db, user_id)
+    from app.services import sounds as _sounds
+    _sounds.purge_user(db, user_id)
 
 
 # ------------------------------------------------------------ feeds

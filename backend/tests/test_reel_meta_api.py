@@ -366,16 +366,17 @@ def test_deleting_a_reel_removes_everything(env, files):
 
 
 # ----------------------------------------------------------------- music
-def test_music_is_admin_only_and_needs_a_license(env, files):
+def test_featured_music_is_admin_only_and_needs_no_license(env, files):
     c = env["c"]
     up = lambda who, **f: c.post("/api/v1/admin/reel-music", data={"title": "Sunrise", "artist": "Me", "license": "CC0", **f},
                                  files={"file": ("t.wav", files["wav"], "audio/wav")}, headers=H(env, who))
     assert up("alice").status_code == 403
-    assert up("root", license="").status_code in (422, 422)
-    ok = up("root")
+    assert up("root", license="").status_code == 200           # no license / approval step any more
+    ok = up("root", license="CC0")
+    c.delete(f"/api/v1/admin/reel-music/{ok.json()['id']}", headers=H(env, "root"))
     assert ok.status_code == 200, ok.text
     tracks = c.get("/api/v1/reels/music", headers=H(env, "bob")).json()["tracks"]
-    assert [t["title"] for t in tracks] == ["Sunrise"] and tracks[0]["license"] == "CC0"
+    assert [t["title"] for t in tracks] == ["Sunrise"]
     assert c.post("/api/v1/admin/reel-music", data={"title": "x", "license": "CC0"}, files={"file": ("t.mp4", files["ok"], "video/mp4")}, headers=H(env, "root")).status_code == 400
     assert c.delete(f"/api/v1/admin/reel-music/{tracks[0]['id']}", headers=H(env, "bob")).status_code == 403
     assert c.delete(f"/api/v1/admin/reel-music/{tracks[0]['id']}", headers=H(env, "root")).status_code == 200

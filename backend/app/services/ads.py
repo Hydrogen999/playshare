@@ -24,10 +24,14 @@ def _to_aware(dt: datetime | None) -> datetime | None:
 def get_settings(db: Session) -> AdSettings:
     row = db.get(AdSettings, 1)
     if not row:
-        row = AdSettings(id=1, enabled=False)
-        db.add(row)
-        db.commit()
-        db.refresh(row)
+        try:
+            row = AdSettings(id=1, enabled=False)
+            db.add(row)
+            db.commit()
+            db.refresh(row)
+        except Exception:                 # two requests created it at the same moment: use the one that won
+            db.rollback()
+            row = db.get(AdSettings, 1)
     return row
 
 

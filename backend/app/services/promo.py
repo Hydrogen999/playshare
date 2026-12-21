@@ -114,6 +114,8 @@ def delete_unpaid(db: Session, user: User, cid: str) -> None:
         raise PromoError(409, "Only unpaid ads can be deleted.")
     mid = c.media_url[7:].split(".")[0] if c.media_url.startswith("/media/") else None
     if mid:
+        from app.services import cloud_media
+        cloud_media.forget_ids(db, [mid])
         db.query(MediaFile).filter(MediaFile.id == mid).delete(synchronize_session=False)
     db.delete(c)
     db.commit()

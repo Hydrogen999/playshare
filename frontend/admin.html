@@ -327,7 +327,8 @@ function drawerUser(u) {
     ? `<div class="row"><button class="btn good" data-unban="${esc(u.id)}">Unban this account</button></div>`
     : `<label for="banReason">Reason (kept in the activity log)</label><input id="banReason" type="text" maxlength="200" placeholder="Why are you banning this account?"><div class="row" style="margin-top:12px"><button class="btn bad" data-ban="${esc(u.id)}">Ban this account</button></div>`}
   <div class="sec"><h3>IP address history</h3><div class="list">${ips}</div></div>
-  <div class="sec"><h3>Reports against this account</h3><div class="list">${reps}</div></div>`;
+  <div class="sec"><h3>Reports against this account</h3><div class="list">${reps}</div></div>
+  <div class="sec" id="safeBox"><div class="muted">Loading strikes and reports...</div></div>`;
 }
 const VSTATUS = [["under_review", "Under review"], ["more_info_required", "More info"], ["payment_pending", "Unpaid"], ["approved", "Approved"], ["rejected", "Rejected"], ["revoked", "Revoked"]];
 const vbadge = (s) => `<span class="badge ${s === "approved" ? "b-ok" : s === "under_review" ? "b-warn" : s === "rejected" || s === "revoked" ? "b-ban" : "b-free"}">${esc(String(s).replace(/_/g, " ").toUpperCase())}</span>`;
@@ -451,7 +452,10 @@ function stepModal(msg) {
 
 /* ============ app logic ============ */
 const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users", "Users", "\u{1F465}", "users.read"], ["verification", "Verification", "\u2705", "verification.read"],
-  ["reports", "Reports", "\u{1F6A9}", "reports.read"], ["banned", "Banned", "\u{1F6AB}", "users.read"], ["activity", "Activity log", "\u{1F4DC}", "audit.read"],
+  ["reports", "Reports", "\u{1F6A9}", "reports.read"],
+  ["content", "Content review", "\u{1F3AC}", "content.read"], ["settings", "App settings", "\u2699\uFE0F", "settings.read"], ["prices", "Prices and coins", "\u{1F4B0}", "settings.read"],
+  ["partners", "Partners", "\u{1F91D}", "partners.read"], ["announce", "Announcements", "\u{1F4E3}", "announce.read"], ["health", "Health and usage", "\u{1FA7A}", "health.read"],
+  ["payments", "Payments", "\u{1F4B3}", "payments.read"], ["discovery", "Featured and trending", "\u2728", "discovery.read"], ["banned", "Banned", "\u{1F6AB}", "users.read"], ["activity", "Activity log", "\u{1F4DC}", "audit.read"],
   ["security", "Security log", "\u{1F6E1}", "security.read"], ["sessions", "Sessions", "\u{1F4BB}", "sessions.own"], ["team", "Team and roles", "\u{1F451}", "admins.manage"]];
 let page = "overview", pill = {}, usersState = { q: "", filter: "all", page: 1 }, vStatus = "under_review", secKind = "", showAllSessions = false;
 const allowedPages = () => PAGES.filter((p) => can(p[3]));
@@ -477,6 +481,14 @@ async function show(p) {
     } else if (p === "reports") {
       const [a, r] = await Promise.all([api("/admin/reported-accounts"), api("/safety/admin/reports?status=open&limit=100")]);
       $("view").innerHTML = viewReports(a, r);
+    } else if (p === "content") { $("view").innerHTML = await viewContent();
+    } else if (p === "settings") { $("view").innerHTML = await viewSettings();
+    } else if (p === "prices") { $("view").innerHTML = await viewPrices();
+    } else if (p === "partners") { $("view").innerHTML = await viewPartners();
+    } else if (p === "announce") { $("view").innerHTML = await viewAnnounce();
+    } else if (p === "health") { $("view").innerHTML = await viewHealth();
+    } else if (p === "payments") { $("view").innerHTML = await viewPayments();
+    } else if (p === "discovery") { $("view").innerHTML = await viewDiscovery();
     } else if (p === "activity") {
       $("view").innerHTML = viewActivity(await api("/admin/actions"));
     } else if (p === "security") {
@@ -488,6 +500,293 @@ async function show(p) {
     }
   } catch (e) { if (e.status !== 401) $("view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
 }
+/* ============ admin tools: content, settings, prices, partners, announcements, health, payments, discovery, user safety ============ */
+const money = (n, c) => (c || "$") + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const bytes = (n) => (n == null ? "-" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB");
+const val = (id) => { const e = $(id); return e ? e.value : ""; };
+const on = (id) => { const e = $(id); return !!(e && e.checked); };
+const intv = (id) => parseInt(val(id), 10);
+const dollars = (cents) => (cents / 100).toFixed(2);
+const toCents = (id) => Math.round(parseFloat(val(id)) * 100);
+const toKobo = (id) => Math.round(parseFloat(val(id)) * 100);
+async function act(btn, fn, okMsg, refresh) {
+  if (btn) btn.disabled = true;
+  try { await fn(); if (okMsg) toast(okMsg, "ok"); if (refresh) await refresh(); }
+  catch (e) { if (e.status !== 401) toast(e.message, "bad"); if (btn) btn.disabled = false; }
+}
+const meta = (g) => (g.updated_at ? `<div class="muted" style="font-size:12px;margin-top:8px">Last changed ${esc(ago(g.updated_at))}${g.updated_by ? " by " + esc(g.updated_by) : ""}</div>` : "");
+const field = (id, label, value, attrs) => `<label for="${id}">${label}</label><input id="${id}" type="text" value="${esc(value)}" ${attrs || ""}>`;
+const toggle = (id, label, checked) => `<label style="display:flex;gap:10px;align-items:center;margin:10px 0;color:var(--text);font-size:14px"><input id="${id}" type="checkbox" ${checked ? "checked" : ""} style="width:18px;height:18px"> ${label}</label>`;
+
+/* ---------- 1. content review queue ---------- */
+let cState = { kind: "reel", state: "pending" };
+async function viewContent() {
+  const d = await api(`/admin/content?kind=${cState.kind}&state=${cState.state}`);
+  pill.content = (d.pending.reel || 0) + (d.pending.tag || 0) + (d.pending.sound || 0); buildNav();
+  const kinds = [["reel", "Videos"], ["tag", "Tags"], ["sound", "Sounds"]].map(([k, l]) =>
+    `<button class="chip ${k === cState.kind ? "on" : ""}" data-op="cKind" data-v="${k}">${l}${d.pending[k] ? ` (${d.pending[k]})` : ""}</button>`).join("");
+  const states = [["pending", "To review"], ["removed", "Removed"]].map(([k, l]) =>
+    `<button class="chip ${k === cState.state ? "on" : ""}" data-op="cState" data-v="${k}">${l}</button>`).join("");
+  const mod = can("content.moderate");
+  const cards = d.items.map((i) => {
+    const media = !i.media_url ? "" : i.media_type === "audio" ? `<audio controls preload="none" src="${esc(i.media_url)}" style="width:100%"></audio>`
+      : `<video controls preload="metadata" muted playsinline src="${esc(i.media_url)}#t=0.1" style="width:100%;max-height:260px;border-radius:12px;background:#000"></video>`;
+    const why = (i.reasons || []).map((r) => `<span class="badge b-warn">${esc(r)}</span>`).join("");
+    const btns = !mod ? "" : cState.state === "pending"
+      ? `<button class="btn ghost sm" data-op="cAct" data-kind="${i.kind}" data-id="${esc(i.id)}" data-a="keep">Keep it up</button><button class="btn bad sm" data-op="cAct" data-kind="${i.kind}" data-id="${esc(i.id)}" data-a="remove">Remove</button>`
+      : `<button class="btn good sm" data-op="cAct" data-kind="${i.kind}" data-id="${esc(i.id)}" data-a="restore">Restore</button>`;
+    return `<div class="card">${media}
+      <div style="margin-top:10px"><b>${esc(i.title || "(no caption)")}</b></div>
+      <div class="muted" style="font-size:12.5px;margin:4px 0 8px">by ${i.author ? "@" + esc(i.author) : "?"} &middot; ${esc(ago(i.created_at))}${i.reports ? ` &middot; <b style="color:var(--gold)">${i.reports} report${i.reports === 1 ? "" : "s"}</b>` : ""}</div>
+      ${why}${i.removed_reason ? `<div class="muted" style="margin-top:6px">Removed by ${esc(i.removed_by || "?")}: ${esc(i.removed_reason)}</div>` : ""}
+      <div class="row" style="margin-top:12px">${btns}${i.author_id ? `<button class="btn ghost sm" data-user="${esc(i.author_id)}">View account</button>` : ""}</div></div>`;
+  }).join("");
+  return `<div class="tools"><div class="chips">${kinds}</div><div class="chips" style="margin-left:auto">${states}</div></div>
+    ${d.items.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${cards}</div>` : `<div class="card empty">${cState.state === "pending" ? "Nothing waiting for review. 🎉" : "Nothing has been removed."}</div>`}`;
+}
+
+/* ---------- 2. app settings ---------- */
+async function viewSettings() {
+  const s = await api("/admin/settings"); const w = can("settings.write"); const dis = w ? "" : "disabled";
+  const m = s.maintenance, b = s.banner, v = s.version, f = s.features, l = s.limits;
+  const save = (g) => (w ? `<div class="row" style="margin-top:12px"><button class="btn sm" data-op="saveSettings" data-g="${g}">Save</button></div>` : '<div class="muted" style="margin-top:10px">You can look but not change this.</div>');
+  return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+    <div class="card"><h3>🛠 Maintenance mode</h3><div class="muted">Everyone except admins sees your message instead of the app. Use it for database work. Needs a fresh 2FA code.</div>
+      ${toggle("m_on", "Maintenance mode is ON", m.value.on)}${field("m_msg", "Message people see", m.value.message, 'maxlength="200"')}${save("maintenance")}${meta(m)}</div>
+    <div class="card"><h3>📣 Announcement banner</h3><div class="muted">A strip at the top of the app for news that does not need a push notification.</div>
+      ${toggle("b_on", "Show the banner", b.value.on)}${field("b_text", "Text", b.value.text, 'maxlength="200"')}
+      <label for="b_level">Colour</label><select id="b_level">${["info", "warning", "danger"].map((x) => `<option ${b.value.level === x ? "selected" : ""}>${x}</option>`).join("")}</select>${save("banner")}${meta(b)}</div>
+    <div class="card"><h3>⬆️ Force an update</h3><div class="muted">Apps older than the minimum version are told to update and stop working until they do. Leave empty for no rule. Needs a fresh 2FA code.</div>
+      ${field("v_min", "Minimum version (e.g. 1.4.0)", v.value.min_android)}${field("v_latest", "Latest version", v.value.latest_android)}
+      ${field("v_url", "Download link (https://)", v.value.update_url)}${field("v_msg", "Message", v.value.message, 'maxlength="200"')}${save("version")}${meta(v)}</div>
+    <div class="card"><h3>🔌 Feature switches</h3><div class="muted">Turn a feature off for everyone, instantly, without a new APK.</div>
+      ${toggle("f_calls", "Voice and video calls", f.value.calls)}${toggle("f_word_battle", "Word Battle", f.value.word_battle)}${toggle("f_sounds", "Sounds library", f.value.sounds)}${save("features")}${meta(f)}</div>
+    <div class="card"><h3>📏 Limits</h3>
+      ${field("l_len", "Longest reel (seconds)", l.value.reel_max_seconds)}${field("l_day", "Reels one person can post per day", l.value.reels_per_day)}
+      ${field("l_strikes", "Strikes before an automatic suspension", l.value.strikes_to_suspend)}${field("l_susp", "Length of that suspension (days)", l.value.auto_suspend_days)}${save("limits")}${meta(l)}</div>
+  </div>`;
+}
+function collectSettings(g) {
+  if (g === "maintenance") return { on: on("m_on"), message: val("m_msg") };
+  if (g === "banner") return { on: on("b_on"), text: val("b_text"), level: val("b_level") };
+  if (g === "version") return { min_android: val("v_min"), latest_android: val("v_latest"), update_url: val("v_url"), message: val("v_msg") };
+  if (g === "features") return { calls: on("f_calls"), word_battle: on("f_word_battle"), sounds: on("f_sounds") };
+  if (g === "limits") return { reel_max_seconds: intv("l_len"), reels_per_day: intv("l_day"), strikes_to_suspend: intv("l_strikes"), auto_suspend_days: intv("l_susp") };
+}
+
+/* ---------- 3. prices and coins ---------- */
+async function viewPrices() {
+  const p = (await api("/admin/settings")).prices; const v = p.value; const w = can("settings.write");
+  const usd = (id, label, cents) => `<div><label for="${id}">${label}</label><input id="${id}" type="text" inputmode="decimal" value="${dollars(cents)}"></div>`;
+  const ngn = (id, label, kobo) => `<div><label for="${id}">${label}</label><input id="${id}" type="text" inputmode="decimal" value="${dollars(kobo)}"></div>`;
+  return `<div class="card"><h3>💰 Prices and coins</h3><div class="muted">Changes apply right away to new payments. A person who is already on the payment page may need to start again. Needs a fresh 2FA code.</div>
+    <div class="sec"><h3 style="font-size:15px">Verified badge</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${usd("p_ver", "Fee (US dollars)", v.verification_cents)}</div></div>
+    <div class="sec"><h3 style="font-size:15px">Ad packages (US dollars)</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      ${usd("p_ad_day", "1 day", v.ad_day_cents)}${usd("p_ad_week", "1 week", v.ad_week_cents)}${usd("p_ad_month", "1 month", v.ad_month_cents)}${usd("p_ad_6", "6 months", v.ad_6months_cents)}${usd("p_ad_year", "1 year", v.ad_year_cents)}</div></div>
+    <div class="sec"><h3 style="font-size:15px">Premium (Naira)</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${ngn("p_pm", "Monthly (₦)", v.premium_monthly_kobo)}${ngn("p_py", "Yearly (₦)", v.premium_yearly_kobo)}</div></div>
+    <div class="sec"><h3 style="font-size:15px">Coins</h3><div class="muted">Daily bonus for day 1 to day 7 of the streak (Premium members get double).</div>
+      <div class="grid" style="grid-template-columns:repeat(7,minmax(60px,1fr));margin-top:6px">${v.daily_rewards.map((x, i) => `<div><label for="p_d${i}">Day ${i + 1}</label><input id="p_d${i}" type="text" inputmode="numeric" value="${x}"></div>`).join("")}</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"><div><label for="p_restore">Cost to restore a broken streak (coins)</label><input id="p_restore" type="text" inputmode="numeric" value="${v.streak_restore_cost}"></div></div></div>
+    ${w ? '<div class="row" style="margin-top:16px"><button class="btn" data-op="savePrices">Save prices</button></div>' : ""}${meta(p)}</div>`;
+}
+function collectPrices() {
+  return { verification_cents: toCents("p_ver"), ad_day_cents: toCents("p_ad_day"), ad_week_cents: toCents("p_ad_week"), ad_month_cents: toCents("p_ad_month"),
+    ad_6months_cents: toCents("p_ad_6"), ad_year_cents: toCents("p_ad_year"), premium_monthly_kobo: toKobo("p_pm"), premium_yearly_kobo: toKobo("p_py"),
+    daily_rewards: [0, 1, 2, 3, 4, 5, 6].map((i) => intv("p_d" + i)), streak_restore_cost: intv("p_restore") };
+}
+
+/* ---------- 4. partners ---------- */
+async function viewPartners() {
+  const rows = await api("/admin/partners"); const g = can("partners.grant");
+  const form = g ? `<div class="card" style="margin-bottom:18px"><h3>Give free Premium and coins</h3>
+      <div class="muted" style="margin:4px 0 8px">For partners, creators and people who earned it. Needs a fresh 2FA code and is saved in the activity log.</div>
+      ${field("pg_user", "Username", "", 'placeholder="username" autocomplete="off"')}
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">${field("pg_days", "Premium days (0 for none)", "30", 'inputmode="numeric"')}${field("pg_coins", "Coins (0 for none)", "0", 'inputmode="numeric"')}</div>
+      ${field("pg_note", "Why (required)", "", 'maxlength="200" placeholder="e.g. Launch partner, creator programme"')}
+      <div class="row" style="margin-top:12px"><button class="btn good" data-op="partnerGrant">Give it</button></div></div>` : "";
+  const body = rows.length ? rows.map((r) => `<tr><td><b>@${esc(r.user)}</b></td><td>${r.premium_days ? r.premium_days + " days Premium" : ""}${r.premium_days && r.coins ? " + " : ""}${r.coins ? num(r.coins) + " coins" : ""}</td>
+    <td>${esc(r.note)}</td><td>${esc(r.by)}</td><td class="muted">${esc(ago(r.created_at))}</td>
+    <td>${r.revoked ? '<span class="badge b-free">REMOVED</span>' : r.has_premium && g ? `<button class="btn ghost sm" data-op="partnerRevoke" data-id="${esc(r.id)}">Remove Premium</button>` : ""}</td></tr>`).join("")
+    : '<tr><td colspan="6" class="empty">No grants yet.</td></tr>';
+  return `${form}<div class="tablewrap"><table><thead><tr><th>Person</th><th>Gift</th><th>Why</th><th>By</th><th>When</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+/* ---------- 5. announcements ---------- */
+let annCount = null;
+async function viewAnnounce() {
+  const d = await api("/admin/announcements"); const send = can("announce.send");
+  const opts = Object.entries(d.audiences).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+  const form = send ? `<div class="card" style="margin-bottom:18px"><h3>Send an announcement</h3>
+      <div class="muted" style="margin:4px 0 8px">It appears in everyone's notifications${d.push_configured ? " and as a push notification on their phone" : ""}.
+        ${d.push_configured ? "" : '<b style="color:var(--gold)">Push is not set up on the server (add the Firebase key), so people will only see it inside the app.</b>'}</div>
+      ${field("an_title", "Title (shown in bold)", "", 'maxlength="80" placeholder="New: weekly challenge"')}
+      <label for="an_body">Message</label><textarea id="an_body" rows="3" maxlength="300" placeholder="Post a reel with #zunodance to win coins"></textarea>
+      <label for="an_aud">Send to</label><div class="row"><select id="an_aud" style="max-width:260px">${opts}</select><button class="btn ghost sm" data-op="annCount">How many people?</button><span id="an_count" class="muted"></span></div>
+      ${toggle("an_test", "Test: send only to me first", true)}
+      <div class="row" style="margin-top:6px"><button class="btn" data-op="annSend">Send</button></div></div>` : "";
+  const hist = d.history.length ? d.history.map((h) => `<div class="it"><b>${esc(h.title)}</b> <span class="badge b-info">${esc(h.audience)}</span> <span class="badge ${h.push_sent ? "b-ok" : "b-free"}">${h.push_sent ? "push sent" : "in-app only"}</span>
+    <div>${esc(h.body)}</div><div class="muted" style="font-size:12px">${num(h.recipients)} people &middot; by ${esc(h.by || "?")} &middot; ${esc(ago(h.created_at))}</div></div>`).join("") : '<div class="muted">Nothing sent yet.</div>';
+  return `${form}<div class="card"><h3>Sent announcements</h3><div class="list">${hist}</div></div>`;
+}
+
+/* ---------- 6. health and usage ---------- */
+async function viewHealth() {
+  const h = await api("/admin/health"); const c = h.cloudinary, q = h.cleanup, s = h.services, db = h.database;
+  const stat = (label, value, sub, color) => `<div class="card"><div class="muted" style="font-size:12.5px">${label}</div><div style="font-size:26px;font-weight:800;color:${color || "var(--text)"}">${value}</div><div class="muted" style="font-size:12px">${sub || ""}</div></div>`;
+  const flag2 = (name, ok) => `<span class="badge ${ok === true ? "b-ok" : ok === false ? "b-fail" : "b-free"}">${esc(name)}: ${ok === true ? "working" : ok === false ? "off" : "unknown"}</span>`;
+  const u = c.usage; const pct = u && u.credits_used_percent != null ? Math.round(u.credits_used_percent) : null;
+  const cloud = !c.configured ? '<div class="muted">Cloudinary is not set up on this server. Reels and photos are stored in the database.</div>'
+    : c.error ? `<div class="badge b-fail">${esc(c.error)}</div>`
+    : `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div><div class="muted">Storage used</div><b style="font-size:20px">${bytes(u.storage_bytes)}</b></div><div><div class="muted">Bandwidth this month</div><b style="font-size:20px">${bytes(u.bandwidth_bytes)}</b></div>
+       <div><div class="muted">Plan</div><b style="font-size:20px">${esc(u.plan || "-")}</b></div></div>
+       ${pct != null ? `<div style="margin-top:12px"><div class="row" style="justify-content:space-between"><span class="muted">Monthly credits used</span><b style="color:${pct >= 90 ? "var(--red)" : pct >= 70 ? "var(--gold)" : "var(--green)"}">${pct}%</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, pct)}%"></i></div></div>` : ""}`;
+  const stuck = q.failing > 0;
+  return `<div class="row" style="margin-bottom:14px"><span class="muted">Checked ${esc(ago(h.checked_at))}</span><button class="btn ghost sm" data-op="reload">Refresh</button></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-bottom:18px">
+      ${stat("Database size", bytes(db.size_bytes), esc(db.engine))}${stat("Files stored inside the database", bytes(db.media_in_database_bytes), num(db.media_in_database_files) + " files (this is what fills a small database)", db.media_in_database_bytes > 300 * 1048576 ? "var(--gold)" : "")}
+      ${stat("Cleanup queue", num(q.waiting), stuck ? num(q.failing) + " are failing to delete" : "nothing stuck", stuck ? "var(--red)" : q.waiting > 200 ? "var(--gold)" : "")}
+      ${stat("People", num(h.counts.users), num(h.counts.reels) + " reels &middot; " + num(h.counts.sounds) + " sounds")}</div>
+    <div class="card" style="margin-bottom:18px"><h3>☁️ Cloudinary</h3>${cloud}<div class="muted" style="margin-top:8px">${num(c.files_tracked)} files tracked</div></div>
+    <div class="card" style="margin-bottom:18px"><h3>🧹 Cleanup queue</h3>
+      <div class="muted">When a reel or photo is deleted, its Cloudinary file waits here to be deleted too. If files fail again and again the server gives up on them after ${q.max_attempts || "several"} tries and they keep using your storage.</div>
+      <div class="row" style="margin-top:10px"><b>${num(q.waiting)}</b> waiting <span class="muted">&middot;</span> <b style="color:${stuck ? "var(--red)" : "inherit"}">${num(q.failing)}</b> failing ${q.oldest ? `<span class="muted">&middot; oldest ${esc(ago(q.oldest))}</span>` : ""}
+      ${can("health.manage") && c.configured ? '<button class="btn sm" data-op="cleanup" style="margin-left:auto">Run cleanup now</button>' : ""}</div></div>
+    <div class="card"><h3>🔌 Services</h3><div style="margin-top:8px">${flag2("Push notifications", s.push)}${flag2("Redis", s.redis)}${flag2("Flutterwave", s.flutterwave)}${flag2("NOWPayments (USDT)", s.nowpayments)}${flag2("Email", s.email)}</div></div>`;
+}
+
+/* ---------- 7. payments ---------- */
+let payState = { days: 30, status: "" };
+function revenueChart(r) {
+  const days = r.days, W = 720, H = 200, pad = 28, bw = (W - pad * 2) / days.length;
+  const max = Math.max(1, ...days.map((d) => d.premium + d.ads + d.verification));
+  const bars = days.map((d, i) => {
+    let y = H - pad; const x = pad + i * bw + 1.5; const parts = [["premium", "#fbbf24"], ["ads", "#22d3ee"], ["verification", "#8b5cf6"]];
+    return parts.map(([k, col]) => { const h = (d[k] / max) * (H - pad * 2); y -= h; return h > 0 ? `<rect x="${x}" y="${y}" width="${Math.max(2, bw - 3)}" height="${h}" rx="2" fill="${col}"><title>${d.date} ${k}: ${money(d[k])}</title></rect>` : ""; }).join("");
+  }).join("");
+  return `<div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:520px" role="img" aria-label="Revenue per day">
+    <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="rgba(255,255,255,.15)"/>${bars}
+    <text x="${pad}" y="${H - 8}" fill="#8aa" font-size="11">${esc(days[0].date.slice(5))}</text><text x="${W - pad}" y="${H - 8}" fill="#8aa" font-size="11" text-anchor="end">${esc(days[days.length - 1].date.slice(5))}</text>
+    <text x="${pad}" y="14" fill="#8aa" font-size="11">${money(max)} / day</text></svg></div>
+    <div class="row" style="gap:16px;font-size:12.5px"><span><i style="background:#fbbf24;display:inline-block;width:10px;height:10px;border-radius:3px"></i> Premium</span><span><i style="background:#22d3ee;display:inline-block;width:10px;height:10px;border-radius:3px"></i> Ads</span><span><i style="background:#8b5cf6;display:inline-block;width:10px;height:10px;border-radius:3px"></i> Verification</span></div>`;
+}
+async function viewPayments() {
+  const [p, r] = await Promise.all([api(`/admin/payments?days=${payState.days}&status=${encodeURIComponent(payState.status)}`), api(`/admin/payments/revenue?days=${payState.days}`)]);
+  const t = r.totals, refund = can("payments.refund");
+  const sum = p.summary;
+  const chips = [["", "All"], ["paid", "Paid (" + sum.paid + ")"], ["failed", "Failed (" + sum.failed + ")"], ["pending", "Pending (" + sum.pending + ")"], ["refunded", "Refunded (" + sum.refunded + ")"]].map(([k, l]) => `<button class="chip ${k === payState.status ? "on" : ""}" data-op="payStatus" data-v="${k}">${l}</button>`).join("");
+  const range = [14, 30, 90].map((d) => `<button class="chip ${d === payState.days ? "on" : ""}" data-op="payDays" data-v="${d}">${d} days</button>`).join("");
+  const stBadge = (s) => `<span class="badge ${s === "paid" ? "b-ok" : s === "refunded" ? "b-info" : s === "pending" ? "b-warn" : "b-fail"}">${esc(s)}</span>`;
+  const rows = p.rows.length ? p.rows.map((x) => `<tr><td class="muted">${esc(ago(x.created_at))}</td><td>${x.user ? "@" + esc(x.user) : "-"}</td><td>${esc(x.kind)}</td><td>${esc(x.provider)}</td>
+    <td><b>${money(x.amount, x.currency === "USD" ? "$" : x.currency + " ")}</b></td><td>${stBadge(x.status)}</td>
+    <td>${refund && x.status === "paid" && x.currency === "USD" && x.source !== "coins" ? `<button class="btn ghost sm" data-op="payRefund" data-src="${x.source}" data-id="${esc(x.id)}">Record refund</button>` : ""}</td></tr>`).join("")
+    : '<tr><td colspan="7" class="empty">No payments in this period.</td></tr>';
+  const due = p.refunds_due.length ? `<div class="card" style="margin-bottom:18px;border-color:rgba(251,191,36,.5)"><h3>⚠️ Refunds waiting</h3><div class="muted">These ads were rejected after paying. Send the money back in Flutterwave or NOWPayments, then mark it here.</div>
+    <div class="list">${p.refunds_due.map((d) => `<div class="it row" style="justify-content:space-between"><span><b>${esc(d.title)}</b> by @${esc(d.user || "?")} &middot; ${money(d.amount)}</span>${refund ? `<button class="btn good sm" data-op="payRefund" data-src="ad" data-id="${esc(d.id)}">Mark refunded</button>` : ""}</div>`).join("")}</div></div>` : "";
+  return `<div class="tools"><div class="chips">${range}</div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:18px">
+      <div class="card"><div class="muted">Revenue</div><div style="font-size:26px;font-weight:800">${money(t.gross)}</div></div>
+      <div class="card"><div class="muted">Refunds</div><div style="font-size:26px;font-weight:800;color:var(--red)">${money(t.refund)}</div></div>
+      <div class="card"><div class="muted">Net</div><div style="font-size:26px;font-weight:800;color:var(--green)">${money(t.net)}</div></div></div>
+    <div class="card" style="margin-bottom:18px"><h3>Revenue per day</h3>${revenueChart(r)}</div>${due}
+    <div class="tools"><div class="chips">${chips}</div></div><div class="tablewrap"><table><thead><tr><th>When</th><th>Who</th><th>For</th><th>Via</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="muted" style="margin-top:10px;font-size:12.5px">Coin-pack payments in Naira are shown but are not part of the dollar revenue totals.</div>`;
+}
+
+/* ---------- 8. featured sounds, challenges, trending hashtags ---------- */
+async function viewDiscovery() {
+  const d = await api("/admin/discovery"); const m = can("discovery.manage");
+  const feat = d.featured.length ? d.featured.map((f) => `<div class="it row" style="justify-content:space-between"><span><b>${esc(f.title)}</b> <span class="muted">${esc(f.artist)}</span> ${f.status !== "ok" ? `<span class="badge b-fail">${esc(f.status)}</span>` : ""}</span>${m ? `<button class="btn ghost sm" data-op="featRemove" data-ref="${esc(f.ref)}">Remove</button>` : ""}</div>`).join("") : '<div class="muted">Nothing pinned. People see the normal library.</div>';
+  const chs = d.challenges.length ? d.challenges.map((c) => `<div class="it row" style="justify-content:space-between"><span><b>${esc(c.title)}</b> <span class="badge b-info">#${esc(c.hashtag)}</span> ${c.live ? '<span class="badge b-ok">LIVE</span>' : c.active ? '<span class="badge b-warn">scheduled</span>' : '<span class="badge b-free">ended</span>'}
+    <div class="muted" style="font-size:12px">${esc(when(c.starts_at))} to ${esc(when(c.ends_at))}</div></span>${m && c.active ? `<button class="btn ghost sm" data-op="chEnd" data-id="${esc(c.id)}">End now</button>` : ""}</div>`).join("") : '<div class="muted">No challenges yet.</div>';
+  const rule = {}; d.hashtag_rules.forEach((r) => (rule[r.tag] = r.state));
+  const trend = d.trending_now.length ? d.trending_now.map((t) => `<div class="it row" style="justify-content:space-between"><span><b>#${esc(t.tag)}</b> <span class="muted">${num(t.creators)} creators &middot; ${num(t.reels)} reels</span> ${rule[t.tag] ? `<span class="badge ${rule[t.tag] === "pinned" ? "b-ok" : "b-fail"}">${rule[t.tag]}</span>` : ""}</span>
+    ${m ? `<span class="row"><button class="btn ghost sm" data-op="tagRule" data-tag="${esc(t.tag)}" data-s="pinned">Pin</button><button class="btn ghost sm" data-op="tagRule" data-tag="${esc(t.tag)}" data-s="banned">Ban</button></span>` : ""}</div>`).join("") : '<div class="muted">No trending hashtags right now.</div>';
+  const rules = d.hashtag_rules.length ? d.hashtag_rules.map((r) => `<span class="badge ${r.state === "pinned" ? "b-ok" : "b-fail"}" style="padding:5px 11px;font-size:12.5px">#${esc(r.tag)} &middot; ${r.state} ${m ? `<a href="#" data-op="tagRule" data-tag="${esc(r.tag)}" data-s="none" style="margin-left:6px">✕</a>` : ""}</span>`).join("") : '<span class="muted">No rules.</span>';
+  return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+    <div class="card"><h3>⭐ Featured sounds</h3><div class="muted">These appear first in the Sounds "Featured" tab (up to 30).</div>
+      ${m ? `<div class="row" style="margin-top:10px"><input id="fs_q" type="text" placeholder="Search library or creator sounds" style="flex:1"><button class="btn ghost sm" data-op="featSearch">Search</button></div><div id="fs_res" class="list"></div>` : ""}
+      <div class="sec list">${feat}</div></div>
+    <div class="card"><h3>🏁 Weekly challenges</h3><div class="muted">People see the active challenge and its hashtag in the app.</div>
+      ${m ? `${field("ch_title", "Title", "", 'maxlength="60" placeholder="Dance week"')}<div class="grid" style="grid-template-columns:1fr 120px">${field("ch_tag", "Hashtag", "", 'maxlength="30" placeholder="zunodance"')}${field("ch_days", "Days", "7", 'inputmode="numeric"')}</div>${field("ch_desc", "Description (optional)", "", 'maxlength="300"')}
+      <div class="row" style="margin-top:12px"><button class="btn good sm" data-op="chAdd">Start challenge</button></div>` : ""}
+      <div class="sec list">${chs}</div></div>
+    <div class="card"><h3>🔥 Trending hashtags</h3><div class="muted">Pin up to 5 to keep them on top. Banned tags never show in Trending.</div>
+      <div class="row" style="margin:10px 0">${rules}</div>
+      ${m ? `<div class="row"><input id="tg_tag" type="text" placeholder="#hashtag" style="max-width:200px"><button class="btn ghost sm" data-op="tagAdd" data-s="pinned">Pin</button><button class="btn ghost sm" data-op="tagAdd" data-s="banned">Ban</button></div>` : ""}
+      <div class="sec"><h3 style="font-size:15px">Trending right now</h3><div class="list">${trend}</div></div></div></div>`;
+}
+
+/* ---------- 9. strikes, suspensions, reports against a user (inside the user drawer) ---------- */
+async function loadSafety(id) {
+  const box = $("safeBox"); if (!box) return;
+  try {
+    const s = await api(`/admin/users/${encodeURIComponent(id)}/safety`); const g = can("users.sanction");
+    const sanc = s.sanctions.length ? s.sanctions.map((x) => `<div class="it"><span class="badge ${x.kind === "strike" ? "b-warn" : "b-fail"}">${x.kind}</span> ${x.active ? '<span class="badge b-ok">active</span>' : '<span class="badge b-free">ended</span>'} <b>${esc(x.reason)}</b>
+      <div class="muted" style="font-size:12px">${esc(x.by)} &middot; ${esc(ago(x.created_at))}${x.expires_at ? " &middot; until " + esc(new Date(x.expires_at).toLocaleDateString()) : ""}${g && x.active ? ` &middot; <a href="#" data-op="sancRevoke" data-id="${esc(x.id)}" data-u="${esc(id)}">remove</a>` : ""}</div></div>`).join("") : '<div class="muted">No strikes or suspensions.</div>';
+    const reps = s.reports.length ? s.reports.map((r) => `<div class="it"><span class="badge ${r.status === "open" ? "b-warn" : "b-free"}">${esc(r.status)}</span> <span class="badge b-info">${esc(r.type)}</span> <b>${esc(r.reason)}</b> <span class="muted">by @${esc(r.reporter || "?")} &middot; ${esc(ago(r.created_at))}</span>${r.details ? `<div class="muted" style="font-size:12.5px">${esc(r.details)}</div>` : ""}</div>`).join("") : '<div class="muted">Nothing reported.</div>';
+    box.innerHTML = `<h3>Strikes and suspensions</h3>
+      <div class="row" style="margin:8px 0"><span class="badge b-warn">${s.strikes_active} of ${s.strikes_to_suspend} strikes</span>${s.suspended_until ? `<span class="badge b-fail">Suspended until ${esc(new Date(s.suspended_until).toLocaleDateString())}</span>` : ""}<span class="badge b-free">${s.removed_reels} reels removed</span><span class="badge b-free">${s.reports_open} open reports</span></div>
+      ${g && !s.is_banned ? `<label for="sf_reason">Reason (the person is told)</label><input id="sf_reason" type="text" maxlength="200" placeholder="e.g. Harassing other people in comments">
+        <div class="row" style="margin-top:10px"><button class="btn warn sm" data-op="strike" data-u="${esc(id)}">Give a strike</button><input id="sf_days" type="text" value="3" inputmode="numeric" style="width:64px"><span class="muted">days</span><button class="btn bad sm" data-op="suspend" data-u="${esc(id)}">Suspend</button></div>` : ""}
+      <div class="list" style="margin-top:12px">${sanc}</div>
+      <h3 style="margin-top:20px">Everything reported against this person</h3><div class="list">${reps}</div>`;
+  } catch (e) { box.innerHTML = `<div class="muted">${esc(e.message)}</div>`; }
+}
+
+/* ---------- click handling for all of the above ---------- */
+const reloadPage = () => show(page);
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest("[data-op]"); if (!el) return;
+  ev.preventDefault();
+  const d = el.dataset;
+  const ops = {
+    reload: () => reloadPage(),
+    cKind: () => { cState.kind = d.v; reloadPage(); },
+    cState: () => { cState.state = d.v; reloadPage(); },
+    cAct: async () => {
+      let reason = "";
+      if (d.a === "remove") { reason = prompt("Why is this being removed? The owner is told."); if (!reason) return; }
+      await act(el, () => api(`/admin/content/${d.kind}/${encodeURIComponent(d.id)}/${d.a}`, { method: "POST", body: { reason } }), d.a === "remove" ? "Removed" : d.a === "restore" ? "Restored" : "Kept up", reloadPage);
+    },
+    saveSettings: () => act(el, () => api(`/admin/settings/${d.g}`, { method: "PUT", body: { value: collectSettings(d.g) } }), "Saved", reloadPage),
+    savePrices: () => act(el, () => api("/admin/settings/prices", { method: "PUT", body: { value: collectPrices() } }), "Prices saved", reloadPage),
+    partnerGrant: () => {
+      const days = intv("pg_days") || 0, coins = intv("pg_coins") || 0;
+      if (!confirm(`Give @${val("pg_user").replace(/^@/, "")} ${days ? days + " days of Premium" : ""}${days && coins ? " and " : ""}${coins ? coins + " coins" : ""}?`)) return;
+      return act(el, () => api("/admin/partners/grant", { method: "POST", body: { username: val("pg_user"), premium_days: days, coins, note: val("pg_note") } }), "Done", reloadPage);
+    },
+    partnerRevoke: () => confirm("Remove the free Premium this grant gave? (Coins stay with the person.)") && act(el, () => api(`/admin/partners/${d.id}/revoke`, { method: "POST" }), "Premium removed", reloadPage),
+    annCount: async () => { try { const r = await api("/admin/announcements?audience=" + encodeURIComponent(val("an_aud"))); $("an_count").textContent = num(r.count) + " people"; } catch (e) { toast(e.message, "bad"); } },
+    annSend: () => {
+      const test = on("an_test");
+      if (!test && !confirm("Send this to " + $("an_aud").selectedOptions[0].text.toLowerCase() + " now? This cannot be undone.")) return;
+      return act(el, async () => { const r = await api("/admin/announcements", { method: "POST", body: { title: val("an_title"), body: val("an_body"), audience: val("an_aud"), test_only: test } }); toast("Sent to " + num(r.recipients) + (r.push_sent ? " (push sent)" : " (in-app only)"), "ok"); }, null, reloadPage);
+    },
+    cleanup: () => act(el, async () => { const r = await api("/admin/health/cleanup", { method: "POST" }); toast(`Deleted ${r.deleted}, failed ${r.failed}`, r.failed ? "bad" : "ok"); }, null, reloadPage),
+    payStatus: () => { payState.status = d.v; reloadPage(); },
+    payDays: () => { payState.days = +d.v; reloadPage(); },
+    payRefund: () => {
+      const note = prompt("Refund note (for example the refund reference from Flutterwave). This only RECORDS the refund; send the money from the payment dashboard."); if (!note) return;
+      return act(el, () => api("/admin/payments/refund", { method: "POST", body: { source: d.src, id: d.id, note } }), "Refund recorded", reloadPage);
+    },
+    featSearch: async () => {
+      try { const r = await api("/admin/discovery/sound-search?q=" + encodeURIComponent(val("fs_q")));
+        $("fs_res").innerHTML = r.length ? r.map((x) => `<div class="it row" style="justify-content:space-between"><span><b>${esc(x.title)}</b> <span class="muted">${esc(x.artist)} &middot; ${esc(x.kind)}</span></span><button class="btn good sm" data-op="featAdd" data-ref="${esc(x.ref)}">Feature</button></div>`).join("") : '<div class="muted">No matches.</div>'; }
+      catch (e) { toast(e.message, "bad"); }
+    },
+    featAdd: () => act(el, () => api("/admin/discovery/featured", { method: "POST", body: { ref: d.ref } }), "Featured", reloadPage),
+    featRemove: () => act(el, () => api("/admin/discovery/featured/" + encodeURIComponent(d.ref), { method: "DELETE" }), "Removed", reloadPage),
+    chAdd: () => act(el, () => api("/admin/discovery/challenges", { method: "POST", body: { title: val("ch_title"), hashtag: val("ch_tag"), description: val("ch_desc"), days: intv("ch_days") || 7 } }), "Challenge started", reloadPage),
+    chEnd: () => confirm("End this challenge now?") && act(el, () => api(`/admin/discovery/challenges/${d.id}/end`, { method: "POST" }), "Ended", reloadPage),
+    tagRule: () => act(el, () => api("/admin/discovery/hashtags", { method: "POST", body: { tag: d.tag, state: d.s } }), "Updated", reloadPage),
+    tagAdd: () => act(el, () => api("/admin/discovery/hashtags", { method: "POST", body: { tag: val("tg_tag"), state: d.s } }), "Updated", reloadPage),
+    strike: () => act(el, () => api(`/admin/users/${d.u}/strike`, { method: "POST", body: { reason: val("sf_reason") } }), "Strike given", () => loadSafety(d.u)),
+    suspend: () => confirm("Suspend this account for " + val("sf_days") + " days? They cannot use Zuno until then.") && act(el, () => api(`/admin/users/${d.u}/suspend`, { method: "POST", body: { days: intv("sf_days"), reason: val("sf_reason") } }), "Suspended", () => loadSafety(d.u)),
+    sancRevoke: () => act(el, () => api(`/admin/sanctions/${d.id}/revoke`, { method: "POST" }), "Removed", () => loadSafety(d.u)),
+  };
+  if (ops[d.op]) ops[d.op]();
+});
+
 async function renderUsers(withTools) {
   const s = usersState;
   const d = await api("/admin/users?q=" + encodeURIComponent(s.q) + "&filter=" + s.filter + "&page=" + s.page + "&limit=25");
@@ -502,7 +801,7 @@ async function renderUsers(withTools) {
 function closeLayer() { $("layer").innerHTML = ""; }
 function openDrawer(html) { $("layer").innerHTML = `<div class="veil" data-close="1"></div><div class="drawer">${html}</div>`; }
 async function openUser(id) {
-  try { const u = await api("/admin/users/" + encodeURIComponent(id)); openDrawer(drawerUser(u)); } catch (e) { toast(e.message, "bad"); }
+  try { const u = await api("/admin/users/" + encodeURIComponent(id)); openDrawer(drawerUser(u)); loadSafety(id); } catch (e) { toast(e.message, "bad"); }
 }
 let currentApp = null;
 async function openApp(id) {

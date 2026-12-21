@@ -45,7 +45,7 @@ async def share_to(reel_id: str, data: ShareToIn, request: Request,
 
 @router.get("/streaks")
 def my_streaks(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return {"streaks": svc.list_streaks(db, me.id), "restore_cost": svc.rules.RESTORE_COST}
+    return {"streaks": svc.list_streaks(db, me.id), "restore_cost": svc.rules.restore_cost()}
 
 
 @router.get("/streaks/{friend_id}")

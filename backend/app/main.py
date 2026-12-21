@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -9,12 +9,14 @@ from fastapi.staticfiles import StaticFiles
 from app import models  # noqa: F401
 from app.config import settings
 from app.database import Base, SessionLocal, engine
+from app.routers import admin_ops
 from app.routers import (
     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
-    friends, leaderboards, matches, me, notifications, payments,
+    friends, leaderboards, matches, me, notifications, pay, payments, promo,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, word,
+    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word,
 )
+from app.services import ops as ops_service
 from app.services.http_security import SecurityMiddleware, secret_key_problem
 from app.services.ledger import bootstrap_ledger
 from app.ws import lobby as ws_lobby
@@ -110,6 +112,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+ops_service.install_filters()               # admin-removed reels disappear from every query (and can be restored)
+
+
+@app.middleware("http")
+async def app_switches(request, call_next):
+    """Maintenance mode and forced app updates (both set in Admin > Settings)."""
+    from starlette.concurrency import run_in_threadpool
+    path = request.url.path
+    if path.startswith("/api/") and "/admin" not in path and not path.endswith(("/app/config", "/webhook", "/ipn")) and "callback" not in path:
+        maint = ops_service.cached("maintenance") or await run_in_threadpool(ops_service.get, "maintenance")
+        if maint["on"]:
+            return JSONResponse({"detail": maint["message"], "maintenance": True}, status_code=503)
+        sent = request.headers.get("x-app-version")
+        if sent:
+            ver = ops_service.cached("version") or await run_in_threadpool(ops_service.get, "version")
+            mn = ver.get("min_android")
+            if mn and ops_service.parse_version(sent) and ops_service.parse_version(sent) < ops_service.parse_version(mn):
+                return JSONResponse({"detail": ver["message"], "update_required": True, "update_url": ver["update_url"], "min_version": mn}, status_code=426)
+    return await call_next(request)
+
+
 app.add_middleware(SecurityMiddleware)      # safe headers on every response + request size limits
 
 # --- API ROUTERS ---
@@ -134,13 +157,15 @@ app.include_router(referral.router)
 app.include_router(achievements.router)
 app.include_router(battlepass.router)
 app.include_router(payments.router)
+app.include_router(pay.router)
+app.include_router(promo.router)
 app.include_router(ads.router)
 app.include_router(push.router)
 app.include_router(chess.router)
 app.include_router(groups.router)
 app.include_router(safety.router)
 app.include_router(media.router)
-app.include_router(calls.router)
+app.include_router(calls.router, dependencies=[Depends(ops_service.feature_on("calls"))])
 app.include_router(ai.router)
 app.include_router(admin.router)
 app.include_router(admin_auth.router)
@@ -149,9 +174,12 @@ app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)
 app.include_router(reel_discovery.router)
+app.include_router(admin_ops.router)
+app.include_router(admin_ops.public)
+app.include_router(sounds.router, dependencies=[Depends(ops_service.feature_on("sounds"))])
 app.include_router(reels.router)
 app.include_router(reels.public)
-app.include_router(word.router)
+app.include_router(word.router, dependencies=[Depends(ops_service.feature_on("word_battle"))])
 
 # --- WEBSOCKET ROUTERS ---
 app.include_router(ws_lobby.router)

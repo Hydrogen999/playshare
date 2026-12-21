@@ -14,6 +14,16 @@ REWARDS = [20, 30, 40, 50, 60, 70, 200]
 CYCLE_LEN = len(REWARDS)
 
 
+def _rewards() -> list[int]:
+    """Day 1 to day 7 coins; an admin can change them in Admin > Prices."""
+    try:
+        from app.services import ops
+        r = ops.price("daily_rewards")
+        return r if isinstance(r, list) and len(r) == CYCLE_LEN else REWARDS
+    except Exception:
+        return REWARDS
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -52,10 +62,10 @@ def _get_state_base(db: Session, user_id: str) -> dict:
             "streak": 0,
             "day_in_cycle": 1,
             "can_claim": True,
-            "next_reward": REWARDS[0],
+            "next_reward": _rewards()[0],
             "total_claimed": 0,
             "last_claimed_at": None,
-            "rewards_preview": REWARDS,
+            "rewards_preview": _rewards(),
         }
 
     if row.last_claimed_at is None:
@@ -83,7 +93,7 @@ def _state_for_streak(row: DailyReward, next_streak: int, can_claim: bool) -> di
     if next_streak <= 0:
         next_streak = 1
     day_in_cycle = ((next_streak - 1) % CYCLE_LEN) + 1
-    reward = REWARDS[day_in_cycle - 1]
+    reward = _rewards()[day_in_cycle - 1]
     return {
         "streak": row.streak,
         "day_in_cycle": day_in_cycle,
@@ -91,7 +101,7 @@ def _state_for_streak(row: DailyReward, next_streak: int, can_claim: bool) -> di
         "next_reward": reward,
         "total_claimed": row.total_claimed,
         "last_claimed_at": row.last_claimed_at.isoformat() if row.last_claimed_at else None,
-        "rewards_preview": REWARDS,
+        "rewards_preview": _rewards(),
     }
 
 
@@ -118,7 +128,7 @@ def claim(db: Session, user_id: str) -> dict:
             new_streak = 1
 
     day_in_cycle = ((new_streak - 1) % CYCLE_LEN) + 1
-    reward = REWARDS[day_in_cycle - 1] * _multiplier(db, user_id)
+    reward = _rewards()[day_in_cycle - 1] * _multiplier(db, user_id)
 
     row.streak = new_streak
     row.last_claimed_at = _utcnow()

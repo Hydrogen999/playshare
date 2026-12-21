@@ -33,6 +33,11 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="User not found")
     if user.is_banned:
         raise HTTPException(status_code=403, detail="Account banned")
+    from app.services.ops import active_suspension
+    susp = active_suspension(db, user.id)
+    if susp:
+        until = susp.expires_at.strftime("%d %b %Y") if susp.expires_at else "further notice"
+        raise HTTPException(status_code=403, detail=f"Your account is suspended until {until}. Reason: {susp.reason}")
     if not token_ok(db, user.id, payload.get("iat")):
         raise HTTPException(status_code=401, detail="Session ended. Please sign in again.")
     return user

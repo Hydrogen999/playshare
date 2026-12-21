@@ -57,7 +57,7 @@ def _price(db: Session, user: User, kind: str, ref: str) -> tuple[int, str]:
             raise CheckoutError(409, "This application does not need a payment.")
         if not db.query(VD).filter(VD.application_id == a.id, VD.deleted_at.is_(None)).count():
             raise CheckoutError(422, "Upload at least one supporting document first.")
-        return vr.FEE_CENTS, "Account verification"
+        return vr.fee_cents(), "Account verification"
     raise CheckoutError(400, "Unknown product.")
 
 

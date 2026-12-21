@@ -177,12 +177,12 @@ def restore(db: Session, user: User, friend_id: str, now: datetime | None = None
         raise ReelError(400, "This streak is still going. Nothing to restore." if ev == "active" else
                         "The 3 days to restore this streak are over." if ev == "ended" else "There is no streak to restore.")
     try:
-        post_transaction(db, "streak_restore", [(user.id, -rules.RESTORE_COST), (TREASURY_ACCOUNT, +rules.RESTORE_COST)],
+        post_transaction(db, "streak_restore", [(user.id, -rules.restore_cost()), (TREASURY_ACCOUNT, +rules.restore_cost())],
                          idempotency_key=f"streak_restore:{key}:{st.last_day.isoformat()}:{st.count}",
                          notes=f"Restore streak with {friend_id}", created_by=user.id)
     except LedgerError:
         db.rollback()
-        raise ReelError(402, f"Restoring costs {rules.RESTORE_COST} coins and you do not have enough.")
+        raise ReelError(402, f"Restoring costs {rules.restore_cost()} coins and you do not have enough.")
     _write(row, rules.apply_restore(st, today), now)
     db.commit()
     return {"events": [_event(user.id, friend_id, row, now), _event(friend_id, user.id, row, now)],

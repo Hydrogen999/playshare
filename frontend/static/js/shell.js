@@ -230,7 +230,28 @@ async function hydrate() {
   } catch { /* badge is optional */ }
 }
 
+// ------------------------------------------------------------------ admin-controlled banner (Admin > App settings)
+export async function showBanner() {
+  try {
+    const r = await fetch("/api/v1/app/config");
+    if (!r.ok) return null;
+    const cfg = await r.json();
+    const b = cfg.banner;
+    if (b && b.on && b.text && !document.getElementById("z-banner")) {
+      const colors = { info: "--z-cyan", warning: "--z-gold", danger: "--z-red" };
+      const bar = document.createElement("div");
+      bar.id = "z-banner";
+      bar.setAttribute("role", "status");
+      bar.style.cssText = `position:relative;z-index:70;text-align:center;font-size:13.5px;font-weight:600;padding:9px 14px;background:rgb(var(${colors[b.level] || "--z-cyan"}) / .16);border-bottom:1px solid rgb(var(${colors[b.level] || "--z-cyan"}) / .45);color:rgb(var(--z-text))`;
+      bar.textContent = b.text;
+      document.body.prepend(bar);
+    }
+    return cfg;
+  } catch { return null; }
+}
+
 if (document.body && document.body.hasAttribute("data-z-shell")) {
   mountShell();
   hydrate();
+  showBanner();
 }

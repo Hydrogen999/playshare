@@ -32,6 +32,7 @@
       <button id="composerVideo" class="z-icon-btn" aria-label="New video" style="color:rgb(var(--z-pink))"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4l2 5M14 4l2 5"/></svg></button>
     </section>
 
+    <div id="challenge"></div>
     <div id="feed"></div>
     <div id="more" style="height:1px"></div>
   </main>
@@ -65,6 +66,19 @@
           const g = e.target.closest("[data-g]"); if (g) F.openStatusViewer(groups, +g.dataset.g, me?.id);
         };
       } catch { box.innerHTML = ""; }
+    }
+
+    async function loadChallenge() {
+      try {
+        const list = await api.get("/challenges/active");
+        const c = list[0]; if (!c) return;
+        const left = Math.max(0, Math.ceil((new Date(c.ends_at) - Date.now()) / 864e5));
+        document.getElementById("challenge").innerHTML = `<section class="z-card z-fade-up" style="padding:14px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:center;border-color:rgb(var(--z-gold) / .5)">
+          <div style="font-size:30px">🏁</div>
+          <div style="flex:1;min-width:0"><div style="font-weight:800">${esc(c.title)} <span class="z-chip" style="padding:2px 9px;font-size:12px;cursor:default">#${esc(c.hashtag)}</span></div>
+            <div class="z-sub" style="font-size:13px">${esc(c.description || "Post a reel with this hashtag to take part.")} · ${left} day${left === 1 ? "" : "s"} left</div></div>
+          <a class="z-btn z-btn-gold z-btn-sm" href="/reels?new=1">Join</a></section>`;
+      } catch { /* optional */ }
     }
 
     function skeletons() { feed.innerHTML = F.skeletonCard() + F.skeletonCard(); }
@@ -103,6 +117,7 @@
       if (!me) { location.href = "/login"; return; }
       document.getElementById("meAv").innerHTML = avatar({ avatar_id: me.profile.avatar_id, avatar_url: me.profile.avatar_url }, 42);
       loadStories();
+      loadChallenge();
       loadMore(true);
       if (new URLSearchParams(location.search).get("status")) { history.replaceState(null, "", "/home"); F.openStatusComposer(loadStories); }
     })();

@@ -16,7 +16,15 @@ from datetime import date, datetime, time, timedelta, timezone
 
 EXCHANGE_WINDOW = timedelta(hours=24)   # the second person has 24 h after the first share
 RESTORE_DAYS = 3
-RESTORE_COST = 100                      # PlayCoins
+RESTORE_COST = 100                      # PlayCoins (default; an admin can change it in Admin > Prices)
+
+
+def restore_cost() -> int:
+    try:
+        from app.services import ops
+        return int(ops.price("streak_restore_cost"))
+    except Exception:
+        return RESTORE_COST
 MAX_RECIPIENTS = 20
 
 
@@ -124,6 +132,6 @@ def snapshot(st: State, viewer: str, now: datetime) -> dict:
         "best": st.best, "state": state, "at_risk": ev["at_risk"], "completed_today": ev["completed_today"],
         "expires_at": ev["expires_at"].isoformat() if ev["expires_at"] else None,
         "restore_until": ev["restore_until"].isoformat() if ev["restore_until"] else None,
-        "restore_cost": RESTORE_COST if state == "broken" else None,
+        "restore_cost": restore_cost() if state == "broken" else None,
         "half": half,
     }

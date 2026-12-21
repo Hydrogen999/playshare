@@ -26,6 +26,16 @@ REVOKED = "revoked"
 # verify anyone for free (see services.verification.grant_free).
 MIN_FOLLOWERS = 50_000
 
+
+def fee_cents() -> int:
+    """The fee an admin set in Admin > Prices (defaults to FEE_CENTS)."""
+    try:
+        from app.services import ops
+        return int(ops.price("verification_cents"))
+    except Exception:
+        return FEE_CENTS
+
+
 ALL_STATUSES = (PAYMENT_PENDING, UNDER_REVIEW, MORE_INFO, APPROVED, REJECTED, REVOKED)
 # A user may have at most ONE application in these statuses at a time.
 ACTIVE_STATUSES = (PAYMENT_PENDING, UNDER_REVIEW, MORE_INFO, APPROVED)
@@ -145,4 +155,4 @@ def validate_application(raw: dict) -> ApplicationInput:
 def payment_matches_fee(amount_cents: int, currency: str) -> bool:
     """A webhook only counts as the verification fee if amount AND currency
     match what the server expects."""
-    return int(amount_cents) == FEE_CENTS and str(currency).upper() == FEE_CURRENCY
+    return int(amount_cents) == fee_cents() and str(currency).upper() == FEE_CURRENCY

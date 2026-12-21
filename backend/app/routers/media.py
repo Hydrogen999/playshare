@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from sqlalchemy import LargeBinary, func
 from sqlalchemy.orm import Session
 
@@ -7,6 +7,7 @@ from app.database import SessionLocal, get_db
 from app.deps import get_current_user
 from app.models.safety import MediaFile
 from app.models.user import User
+from app.services import cloud_media
 from app.services.media import MAX_ANY, STREAM_CHUNK, BadMedia, parse_range, plan_media_response, save_media
 
 router = APIRouter(tags=["media"])
@@ -37,6 +38,9 @@ def get_media(name: str, request: Request, db: Session = Depends(get_db)):
     mid = name.split(".")[0]
     if len(mid) != 32 or not all(c in "0123456789abcdef" for c in mid):
         raise HTTPException(404, "Not found")
+    cloud_url = cloud_media.get_url(db, mid)
+    if cloud_url:        # hosted on Cloudinary: a tiny redirect, Cloudinary sends the bytes
+        return RedirectResponse(cloud_url, status_code=302, headers={"Cache-Control": "public, max-age=3600"})
     meta = db.query(MediaFile.mime, MediaFile.size).filter(MediaFile.id == mid).first()
     if not meta:
         raise HTTPException(404, "Not found")
@@ -65,12 +69,19 @@ def get_media(name: str, request: Request, db: Session = Depends(get_db)):
         return Response(content=data, media_type=row.mime, headers=_SAFE_HEADERS)
 
 
+def _drain_cloud_queue() -> None:
+    with SessionLocal() as s:
+        cloud_media.run_delete_queue(s)
+
+
 @router.post("/api/v1/media")
-async def upload_media(file: UploadFile = File(...), me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def upload_media(background: BackgroundTasks, file: UploadFile = File(...), me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     data = await file.read(MAX_ANY + 1)
     try:
         url = save_media(db, me.id, data, file.filename or "")
     except BadMedia as e:
         raise HTTPException(400, str(e))
     db.commit()
+    if cloud_media.enabled():
+        background.add_task(_drain_cloud_queue)
     return {"url": url}

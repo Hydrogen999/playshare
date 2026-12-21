@@ -245,6 +245,8 @@ def delete_account(data: DeleteIn, request: Request, me: User = Depends(get_curr
     db.query(UserReport).filter(UserReport.reporter_id == uid).delete(synchronize_session=False)
     db.query(UserSafety).filter(UserSafety.user_id == uid).delete(synchronize_session=False)
     db.query(UserPhoto).filter(UserPhoto.user_id == uid).delete(synchronize_session=False)
+    from app.services import cloud_media
+    cloud_media.forget_owner(db, uid)
     db.query(MediaFile).filter(MediaFile.owner_id == uid).delete(synchronize_session=False)
     db.query(EmailCode).filter(EmailCode.email == me.email).delete(synchronize_session=False)
     db.query(DeviceToken).filter(DeviceToken.user_id == uid).delete(synchronize_session=False)

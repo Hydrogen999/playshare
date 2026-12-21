@@ -20,6 +20,19 @@ PACKAGES = [
     {"id": "year",   "label": "1 year",   "days": 365, "price_cents": 42000},
 ]
 
+_PRICE_KEYS = {"day": "ad_day_cents", "week": "ad_week_cents", "month": "ad_month_cents", "6months": "ad_6months_cents", "year": "ad_year_cents"}
+
+
+def _packages() -> list[dict]:
+    """PACKAGES with the prices an admin set in Admin > Prices."""
+    try:
+        from app.services import ops
+        pr = ops.get("prices")
+        return [{**p, "price_cents": int(pr.get(_PRICE_KEYS[p["id"]], p["price_cents"]))} for p in PACKAGES]
+    except Exception:
+        return list(PACKAGES)
+
+
 CTA_TYPES = ("website", "whatsapp", "call", "maps")
 CTA_LABELS = {"website": "Visit website", "whatsapp": "Chat on WhatsApp", "call": "Call now", "maps": "Get directions"}
 
@@ -27,7 +40,7 @@ _URL = re.compile(r"^https://[^\s/]+\.[^\s/]+(/[^\s]*)?$", re.IGNORECASE)
 
 
 def package(pid: str) -> dict | None:
-    return next((p for p in PACKAGES if p["id"] == pid), None)
+    return next((p for p in _packages() if p["id"] == pid), None)
 
 
 def money(cents: int) -> str:
@@ -36,7 +49,7 @@ def money(cents: int) -> str:
 
 def packages_public() -> list[dict]:
     out = []
-    for p in PACKAGES:
+    for p in _packages():
         per_day = p["price_cents"] / p["days"]
         out.append({**p, "price_label": money(p["price_cents"]), "per_day_label": f"${per_day / 100:.2f} / day"})
     return out

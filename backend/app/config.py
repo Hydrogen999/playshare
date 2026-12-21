@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     FLW_BASE_URL: str = "https://api.flutterwave.com/v3"
     FLW_CALLBACK_URL: str = "http://localhost:8000/buy/flw-callback"
 
+    # USDT (crypto) through NOWPayments. Leave empty to hide the crypto option.
+    NOWPAYMENTS_API_KEY: str = ""
+    NOWPAYMENTS_IPN_SECRET: str = ""
+    NOWPAYMENTS_BASE_URL: str = "https://api.nowpayments.io/v1"
+    NOWPAYMENTS_PAY_CURRENCY: str = "usdttrc20"
+    # Public https address of this server (e.g. https://playshare.onrender.com), used for payment callbacks.
+    PUBLIC_BASE_URL: str = ""
+
     # Account verification (paid badge)
     VERIFICATION_RETURN_URL: str = ""   # page shown after Flutterwave checkout; default = <site>/verification/done
 
@@ -56,12 +64,6 @@ class Settings(BaseSettings):
     AI_MODE: str = "auto"                   # auto | local (free built-in helper only) | llm (paid AI only)
 
     # ---- settings the code reads but config.py did not define (a missing one crashed the route) ----
-    # Crypto checkout (NOWPayments). Empty = USDT is switched off.
-    NOWPAYMENTS_API_KEY: str = ""
-    NOWPAYMENTS_IPN_SECRET: str = ""
-    NOWPAYMENTS_BASE_URL: str = "https://api.nowpayments.io/v1"
-    NOWPAYMENTS_PAY_CURRENCY: str = ""
-    PUBLIC_BASE_URL: str = ""           # e.g. https://playshare.onrender.com  (used for payment return links)
 
     # Cloudinary media storage. Empty = files stay in the database.
     CLOUDINARY_CLOUD_NAME: str = ""

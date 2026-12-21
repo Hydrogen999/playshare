@@ -76,8 +76,13 @@ def parse_probe(raw: dict) -> VideoInfo:
             continue
     if dur is None:
         raise BadVideo("Could not read how long this video is.")
-    if dur > MAX_DURATION_S:
-        raise BadVideo("Reels can be up to 90 seconds long.")
+    try:
+        from app.services import ops as _ops
+        cap = int(_ops.get("limits")["reel_max_seconds"])
+    except Exception:
+        cap = 90
+    if dur > cap + (MAX_DURATION_S - 90):
+        raise BadVideo(f"Reels can be up to {cap} seconds long.")
     return VideoInfo(dur, w, h, codec, any(s.get("codec_type") == "audio" for s in streams))
 
 
@@ -104,6 +109,55 @@ def probe_bytes(data: bytes) -> VideoInfo | None:
         except ValueError:
             raise BadVideo("This video file is damaged or unsupported.") from None
         return parse_probe(raw)
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+# ------------------------------------------------------------------ audio files (Sounds)
+MAX_AUDIO_SECONDS = 93.0
+
+
+def parse_audio_probe(raw: dict) -> float:
+    """Length in seconds of an audio file, or BadVideo if it is not usable audio."""
+    streams = raw.get("streams") or []
+    if not streams or len(streams) > MAX_STREAMS or not any(s.get("codec_type") == "audio" for s in streams):
+        raise BadVideo("This file has no sound in it.")
+    for src in (raw.get("format") or {}, next(s for s in streams if s.get("codec_type") == "audio")):
+        try:
+            d = float(src.get("duration"))
+            if d > 0:
+                if d > MAX_AUDIO_SECONDS:
+                    raise BadVideo("A sound can be up to 90 seconds long.")
+                return d
+        except (TypeError, ValueError):
+            continue
+    raise BadVideo("Could not read how long this sound is.")
+
+
+def probe_audio_bytes(data: bytes) -> float | None:
+    """Validate audio bytes. Returns the length in seconds, or None when ffprobe is not installed."""
+    exe = shutil.which("ffprobe")
+    if not exe:
+        return None
+    fd, path = tempfile.mkstemp(suffix=".bin")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        try:
+            out = subprocess.run([exe, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path],
+                                 capture_output=True, timeout=PROBE_TIMEOUT_S, check=False)
+        except subprocess.TimeoutExpired:
+            raise BadVideo("This file took too long to check.") from None
+        if out.returncode != 0:
+            raise BadVideo("This audio file is damaged or unsupported.")
+        try:
+            raw = json.loads(out.stdout or b"{}")
+        except ValueError:
+            raise BadVideo("This audio file is damaged or unsupported.") from None
+        return parse_audio_probe(raw)
     finally:
         try:
             os.remove(path)

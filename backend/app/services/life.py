@@ -133,6 +133,8 @@ def _remove_posts(db: Session, posts: list[LifePost]) -> None:
     db.query(LifeLike).filter(LifeLike.post_id.in_(ids)).delete(synchronize_session=False)
     db.query(LifeComment).filter(LifeComment.post_id.in_(ids)).delete(synchronize_session=False)
     if mids:
+        from app.services import cloud_media
+        cloud_media.forget_ids(db, mids)
         db.query(MediaFile).filter(MediaFile.id.in_(mids)).delete(synchronize_session=False)
     db.query(LifePost).filter(LifePost.id.in_(ids)).delete(synchronize_session=False)
 

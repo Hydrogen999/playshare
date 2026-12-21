@@ -46,7 +46,7 @@ def user_reels(user_id: str, me: User = Depends(get_current_user), db: Session =
 async def create(background: BackgroundTasks,
                  caption: str = Form(""), allow_download: bool = Form(True),
                  category: str = Form(""), hashtags: str = Form(""), tagged_user_ids: str = Form(""),
-                 visibility: str = Form("public"), duration_ms: int = Form(0),
+                 visibility: str = Form("public"), duration_ms: int = Form(0), sound_ref: str = Form(""),
                  file: UploadFile = File(...), cover: UploadFile | None = File(None),
                  me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     data = await file.read(MAX_ANY + 1)
@@ -56,7 +56,7 @@ async def create(background: BackgroundTasks,
         _run, svc.create_reel, db, me, caption, data, file.filename or "", allow_download,
         category=category, hashtags=hashtags, tagged_ids=tagged_user_ids, visibility=visibility,
         cover=cover_data or None, cover_name=(cover.filename or "") if cover is not None else "",
-        duration_ms=duration_ms or None)
+        duration_ms=duration_ms or None, sound_ref=sound_ref)
     notify = out.pop("_notify", [])
     if notify:
         from app.services.reel_meta import push_tagged

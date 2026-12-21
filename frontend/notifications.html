@@ -26,7 +26,7 @@
     import { emptyState, errorState } from "/static/js/feed.js";
     if (!isLoggedIn()) location.href = "/login";
     const list = document.getElementById("list");
-    const LOOK = { friend_request: ["👋", "cyan"], friend_accepted: ["🤝", "green"], follow: ["👤", "cyan"], award: ["🏆", "gold"], verification: ["✔️", "cyan"], word_invite: ["🔤", "brand-light"], gift: ["🎁", "pink"], reel_tag: ["📍", "cyan"] };
+    const LOOK = { announcement: ["📣", "cyan"], strike: ["⚠️", "gold"], suspended: ["⛔", "red"], content_removed: ["🚫", "red"], friend_request: ["👋", "cyan"], friend_accepted: ["🤝", "green"], follow: ["👤", "cyan"], award: ["🏆", "gold"], verification: ["✔️", "cyan"], word_invite: ["🔤", "brand-light"], gift: ["🎁", "pink"], reel_tag: ["📍", "cyan"] };
     const textOf = (n) => {
       const p = n.payload || {};
       if (typeof p.message === "string" && p.message) return p.message;

@@ -118,7 +118,7 @@ def music(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
 
 
 @router.post("/admin/reel-music")
-async def add_music(title: str = Form(...), artist: str = Form(""), license: str = Form(...), duration_ms: int = Form(0),
+async def add_music(title: str = Form(...), artist: str = Form(""), license: str = Form(""), duration_ms: int = Form(0),
                     file: UploadFile = File(...), me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     data = await file.read(MAX_AUDIO + 1)
     return await asyncio.to_thread(_run, svc.add_music, db, me, title, artist, license, data, file.filename or "", duration_ms or None)

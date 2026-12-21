@@ -32,12 +32,31 @@ PLANS = {
 CURRENCY = "NGN"
 
 
+def _plans() -> dict:
+    """PLANS with the prices an admin set in Admin > Prices."""
+    try:
+        from app.services import ops
+        pr = ops.get("prices")
+        m, y = int(pr["premium_monthly_kobo"]), int(pr["premium_yearly_kobo"])
+    except Exception:
+        return PLANS
+    out = {k: dict(v) for k, v in PLANS.items()}
+    out["monthly"].update(amount_kobo=m, price_label=f"₦{m / 100:,.0f} / month")
+    out["yearly"].update(amount_kobo=y, price_label=f"₦{y / 100:,.0f} / year")
+    save = 12 * m - y
+    if save > 0:
+        out["yearly"]["savings"] = f"Save ₦{save / 100:,.0f}"
+    else:
+        out["yearly"].pop("savings", None)
+    return out
+
+
 def list_plans() -> list[dict]:
-    return list(PLANS.values())
+    return list(_plans().values())
 
 
 def get_plan(plan_id: str) -> dict | None:
-    return PLANS.get(plan_id)
+    return _plans().get(plan_id)
 
 
 def _utcnow() -> datetime:

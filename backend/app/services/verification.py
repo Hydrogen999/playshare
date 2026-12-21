@@ -106,7 +106,7 @@ def get_status(db: Session, user_id: str) -> dict:
         "followers": followers, "min_followers": rules.MIN_FOLLOWERS,
         "eligible": followers >= rules.MIN_FOLLOWERS,
         "followers_note": None if followers >= rules.MIN_FOLLOWERS else _followers_note(followers),
-        "fee_cents": rules.FEE_CENTS, "currency": rules.FEE_CURRENCY,
+        "fee_cents": rules.fee_cents(), "currency": rules.FEE_CURRENCY,
         "can_apply": active is None, "payments_enabled": _any_payment_method(),
         "application": _public(db, current) if current else None,
         "history": [{"id": a.id, "status": a.status, "created_at": a.created_at.isoformat(),
@@ -204,15 +204,15 @@ def start_payment(db: Session, user: User, app_id: str, method: str = "card") ->
     if db.query(Pay).filter(Pay.application_id == a.id, Pay.status == "paid").first():
         raise VerificationError(409, "This application is already paid.")
     try:
-        ref, url = fp.create_checkout(amount_cents=rules.FEE_CENTS, currency=rules.FEE_CURRENCY,
+        ref, url = fp.create_checkout(amount_cents=rules.fee_cents(), currency=rules.FEE_CURRENCY,
                                       application_id=a.id, user_id=user.id, email=user.email, name=a.full_name)
     except fp.PaymentUnavailable as e:
         raise VerificationError(503, str(e)) from None
     db.add(Pay(application_id=a.id, provider="flutterwave", provider_reference=ref,
-               amount_cents=rules.FEE_CENTS, currency=rules.FEE_CURRENCY, status="pending"))
+               amount_cents=rules.fee_cents(), currency=rules.FEE_CURRENCY, status="pending"))
     _audit(db, user.id, "payment_started", a.id)
     db.commit()
-    return {"checkout_url": url, "amount_cents": rules.FEE_CENTS, "currency": rules.FEE_CURRENCY}
+    return {"checkout_url": url, "amount_cents": rules.fee_cents(), "currency": rules.FEE_CURRENCY}
 
 
 def resubmit(db: Session, user_id: str, app_id: str) -> dict:

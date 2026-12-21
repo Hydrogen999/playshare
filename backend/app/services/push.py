@@ -7,7 +7,7 @@ import jwt
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models.device_token import DeviceToken
+from app.models.push import DeviceToken
 from app.models.push import PushSettings
 
 log = logging.getLogger(__name__)

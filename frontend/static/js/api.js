@@ -1,5 +1,20 @@
 const API_BASE = "";
 
+
+function takeover(title, message, link) {
+  if (document.getElementById("z-takeover")) return;
+  const d = document.createElement("div");
+  d.id = "z-takeover";
+  d.style.cssText = "position:fixed;inset:0;z-index:999;display:grid;place-items:center;padding:24px;text-align:center;background:rgb(var(--z-bg,2 11 12));color:rgb(var(--z-text,232 255 251));font-family:'Space Grotesk',system-ui,sans-serif";
+  const box = document.createElement("div");
+  box.style.maxWidth = "420px";
+  const h = document.createElement("h1"); h.textContent = title; h.style.cssText = "font-size:26px;font-weight:800;margin:14px 0 8px";
+  const p = document.createElement("p"); p.textContent = message; p.style.cssText = "opacity:.8;line-height:1.5";
+  const b = document.createElement("button"); b.textContent = "Try again"; b.style.cssText = "margin-top:20px;padding:12px 22px;border-radius:14px;border:0;font-weight:700;background:rgb(var(--z-brand,15 118 110));color:#fff;cursor:pointer"; b.onclick = () => location.reload();
+  box.append(Object.assign(document.createElement("div"), { textContent: "🛠", style: "font-size:48px" }), h, p, b);
+  d.appendChild(box); document.body.appendChild(d);
+}
+
 export async function request(path, { method = "GET", body, auth = true } = {}) {
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const headers = isForm ? {} : { "Content-Type": "application/json" };
@@ -30,8 +45,14 @@ export async function request(path, { method = "GET", body, auth = true } = {}) 
   }
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; }
+  catch { data = { detail: (text || res.statusText || "Something went wrong").slice(0, 160) }; }   // a plain-text 500 must not look like a crash
 
+  if (res.status === 503 && data && data.maintenance) {
+    takeover("We'll be right back", data.detail || "Zuno is being updated.");
+    throw new Error(data.detail || "Maintenance");
+  }
   if (!res.ok) {
     const detail = data?.detail ?? res.statusText ?? "Request failed";
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
