@@ -25,6 +25,11 @@ class Settings(BaseSettings):
 
     # Flutterwave (Global — USD/EUR/GBP)
     FLW_SECRET_KEY: str = ""
+
+    # Live video (LiveKit Cloud or your own LiveKit server). Leave empty until you have an account.
+    LIVEKIT_URL: str = ""
+    LIVEKIT_API_KEY: str = ""
+    LIVEKIT_API_SECRET: str = ""
     FLW_PUBLIC_KEY: str = ""
     FLW_SECRET_HASH: str = ""
     FLW_BASE_URL: str = "https://api.flutterwave.com/v3"

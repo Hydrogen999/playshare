@@ -12,24 +12,26 @@ from app.services.payment_checks import check_payment
 from app.models.purchase import Purchase
 from app.services.ledger import grant_tokens
 
-# Pack catalog in USD — Flutterwave converts to local currency
-USD_PACKS: list[dict] = [
-    {"id": "pack_usd_500",  "coins": 500,  "amount_usd": 3.99,  "label": "500 PlayCoins",  "price_label": "$3.99"},
-    {"id": "pack_usd_1200", "coins": 1200, "amount_usd": 7.99,  "label": "1,200 PlayCoins","price_label": "$7.99"},
-    {"id": "pack_usd_3000", "coins": 3000, "amount_usd": 17.99, "label": "3,000 PlayCoins","price_label": "$17.99"},
-    {"id": "pack_usd_8000", "coins": 8000, "amount_usd": 39.99, "label": "8,000 PlayCoins","price_label": "$39.99"},
-]
+# Coin packs come from the admin settings (Gifts and payouts > Coin packs), so a price change needs no new app.
+def _packs() -> list[dict]:
+    from app.services import ops
+    out = []
+    for p in ops.get("money")["coin_packs"]:
+        coins, cents = int(p["coins"]), int(p["cents"])
+        out.append({"id": f"pack_{cents}_{coins}", "coins": coins, "amount_usd": round(cents / 100, 2),
+                    "label": f"{coins:,} PlayCoins", "price_label": f"${cents / 100:,.2f}"})
+    return out
 
-USD_PACKS_BY_ID = {p["id"]: p for p in USD_PACKS}
+
 DEFAULT_CURRENCY = "USD"
 
 
 def list_usd_packs() -> list[dict]:
-    return USD_PACKS
+    return _packs()
 
 
 def get_usd_pack(pack_id: str) -> dict | None:
-    return USD_PACKS_BY_ID.get(pack_id)
+    return next((p for p in _packs() if p["id"] == pack_id), None)
 
 
 def is_flw_configured() -> bool:

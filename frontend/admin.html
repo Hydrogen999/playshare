@@ -453,7 +453,7 @@ function stepModal(msg) {
 /* ============ app logic ============ */
 const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users", "Users", "\u{1F465}", "users.read"], ["verification", "Verification", "\u2705", "verification.read"],
   ["reports", "Reports", "\u{1F6A9}", "reports.read"],
-  ["content", "Content review", "\u{1F3AC}", "content.read"], ["settings", "App settings", "\u2699\uFE0F", "settings.read"], ["prices", "Prices and coins", "\u{1F4B0}", "settings.read"],
+  ["content", "Content review", "\u{1F3AC}", "content.read"], ["settings", "App settings", "\u2699\uFE0F", "settings.read"], ["prices", "Prices and coins", "\u{1F4B0}", "settings.read"], ["money", "Gifts and payouts", "\u{1F381}", "settings.read"],
   ["partners", "Partners", "\u{1F91D}", "partners.read"], ["announce", "Announcements", "\u{1F4E3}", "announce.read"], ["health", "Health and usage", "\u{1FA7A}", "health.read"],
   ["payments", "Payments", "\u{1F4B3}", "payments.read"], ["discovery", "Featured and trending", "\u2728", "discovery.read"], ["banned", "Banned", "\u{1F6AB}", "users.read"], ["activity", "Activity log", "\u{1F4DC}", "audit.read"],
   ["security", "Security log", "\u{1F6E1}", "security.read"], ["sessions", "Sessions", "\u{1F4BB}", "sessions.own"], ["team", "Team and roles", "\u{1F451}", "admins.manage"]];
@@ -484,6 +484,7 @@ async function show(p) {
     } else if (p === "content") { $("view").innerHTML = await viewContent();
     } else if (p === "settings") { $("view").innerHTML = await viewSettings();
     } else if (p === "prices") { $("view").innerHTML = await viewPrices();
+    } else if (p === "money") { $("view").innerHTML = await viewMoney();
     } else if (p === "partners") { $("view").innerHTML = await viewPartners();
     } else if (p === "announce") { $("view").innerHTML = await viewAnnounce();
     } else if (p === "health") { $("view").innerHTML = await viewHealth();
@@ -560,7 +561,7 @@ async function viewSettings() {
       ${field("v_min", "Minimum version (e.g. 1.4.0)", v.value.min_android)}${field("v_latest", "Latest version", v.value.latest_android)}
       ${field("v_url", "Download link (https://)", v.value.update_url)}${field("v_msg", "Message", v.value.message, 'maxlength="200"')}${save("version")}${meta(v)}</div>
     <div class="card"><h3>🔌 Feature switches</h3><div class="muted">Turn a feature off for everyone, instantly, without a new APK.</div>
-      ${toggle("f_calls", "Voice and video calls", f.value.calls)}${toggle("f_word_battle", "Word Battle", f.value.word_battle)}${toggle("f_sounds", "Sounds library", f.value.sounds)}${toggle("f_live_location", "Live location sharing", f.value.live_location)}${toggle("f_snaps", "Disappearing snaps", f.value.snaps)}${toggle("f_trips", "Trip safety", f.value.trips)}${save("features")}${meta(f)}</div>
+      ${toggle("f_calls", "Voice and video calls", f.value.calls)}${toggle("f_word_battle", "Word Battle", f.value.word_battle)}${toggle("f_sounds", "Sounds library", f.value.sounds)}${toggle("f_live_location", "Live location sharing", f.value.live_location)}${toggle("f_snaps", "Disappearing snaps", f.value.snaps)}${toggle("f_trips", "Trip safety", f.value.trips)}${toggle("f_gifts", "Gift shop", f.value.gifts)}${toggle("f_live", "Live streams", f.value.live)}${toggle("f_cashout", "Creator cash-out (withdraw button)", f.value.cashout)}${save("features")}${meta(f)}</div>
     <div class="card"><h3>📏 Limits</h3>
       ${field("l_len", "Longest reel (seconds)", l.value.reel_max_seconds)}${field("l_day", "Reels one person can post per day", l.value.reels_per_day)}
       ${field("l_strikes", "Strikes before an automatic suspension", l.value.strikes_to_suspend)}${field("l_susp", "Length of that suspension (days)", l.value.auto_suspend_days)}${save("limits")}${meta(l)}</div>
@@ -570,7 +571,7 @@ function collectSettings(g) {
   if (g === "maintenance") return { on: on("m_on"), message: val("m_msg") };
   if (g === "banner") return { on: on("b_on"), text: val("b_text"), level: val("b_level") };
   if (g === "version") return { min_android: val("v_min"), latest_android: val("v_latest"), update_url: val("v_url"), message: val("v_msg") };
-  if (g === "features") return { calls: on("f_calls"), word_battle: on("f_word_battle"), sounds: on("f_sounds"), live_location: on("f_live_location"), snaps: on("f_snaps"), trips: on("f_trips") };
+  if (g === "features") return { calls: on("f_calls"), word_battle: on("f_word_battle"), sounds: on("f_sounds"), live_location: on("f_live_location"), snaps: on("f_snaps"), trips: on("f_trips"), gifts: on("f_gifts"), live: on("f_live"), cashout: on("f_cashout") };
   if (g === "limits") return { reel_max_seconds: intv("l_len"), reels_per_day: intv("l_day"), strikes_to_suspend: intv("l_strikes"), auto_suspend_days: intv("l_susp") };
 }
 
@@ -594,6 +595,65 @@ function collectPrices() {
     ad_6months_cents: toCents("p_ad_6"), ad_year_cents: toCents("p_ad_year"), premium_monthly_kobo: toKobo("p_pm"), premium_yearly_kobo: toKobo("p_py"),
     daily_rewards: [0, 1, 2, 3, 4, 5, 6].map((i) => intv("p_d" + i)), streak_restore_cost: intv("p_restore") };
 }
+
+/* ---------- gifts, commission, coin packs and creator withdrawals ---------- */
+const moneyState = { status: "pending" };
+async function viewMoney() {
+  const [all, gifts] = await Promise.all([api("/admin/settings"), api("/admin/money/gifts")]);
+  const m = all.money, v = m.value, w = can("settings.write"), pay = can("payouts.read"), manage = can("payouts.manage");
+  let ov = null, wds = [];
+  if (pay) { [ov, wds] = await Promise.all([api("/admin/money/overview"), api("/admin/money/withdrawals?status=" + moneyState.status)]); }
+  const stat = (label, cents) => `<div class="card"><div class="muted">${label}</div><div style="font-size:24px;font-weight:800">$${dollars(cents)}</div></div>`;
+  const cards = ov ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:18px">
+      ${stat("Gifts sent (total value)", ov.gifts_value_cents)}${stat("Zuno has kept", ov.zuno_cents)}${stat("Creators earned", ov.creators_cents)}
+      ${stat("You owe creators now", ov.owed_to_creators_cents)}${stat("Withdrawals waiting", ov.withdrawals_waiting_cents)}</div>` : "";
+  const packs = v.coin_packs.concat(Array(Math.max(0, 6 - v.coin_packs.length)).fill(null)).slice(0, 8);
+  const packRows = packs.map((x, i) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px">
+      <input id="cp_c${i}" type="text" inputmode="numeric" placeholder="Coins" value="${x ? x.coins : ""}"><input id="cp_p${i}" type="text" inputmode="decimal" placeholder="Price in US dollars" value="${x ? dollars(x.cents) : ""}"></div>`).join("");
+  const settings = `<div class="card" style="margin-bottom:18px"><h3>💸 Commission and rules</h3>
+    <div class="muted">All changes apply to the next gift or withdrawal. Prices are in US dollars. Needs a fresh 2FA code.</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-top:8px">
+      <div>${field("mn_comm", "Zuno commission (% kept from every gift)", v.commission_pct)}</div>
+      <div>${field("mn_coin", "What 1 coin is worth (US dollars)", (v.coin_value_micro / 1e6).toFixed(4))}</div>
+      <div>${field("mn_min", "Smallest withdrawal (US dollars)", dollars(v.min_withdraw_cents))}</div>
+      <div>${field("mn_hold", "Days before new earnings can be withdrawn", v.hold_days)}</div>
+      <div>${field("mn_fol", "Followers needed to go live", v.live_min_followers)}</div></div>
+    ${toggle("mn_ver", "Only verified accounts can go live", v.live_require_verified)}
+    <div class="muted" id="mn_example" style="margin:6px 0">Example: on a $500 gift Zuno keeps $${(500 * v.commission_pct / 100).toFixed(2)} and the creator gets $${(500 * (100 - v.commission_pct) / 100).toFixed(2)}.</div>
+    <h3 style="font-size:15px;margin-top:14px">Coin packs people can buy</h3>${packRows}
+    ${w ? '<div class="row" style="margin-top:12px"><button class="btn" data-op="saveMoney">Save</button></div>' : ""}${meta(m)}</div>`;
+  const tiers = ["small", "big", "epic"];
+  const giftRows = gifts.map((g) => `<tr data-g="${g.id}">
+      <td><input id="gn_${g.id}" value="${esc(g.name)}" maxlength="40" style="width:110px"></td><td><input id="ge_${g.id}" value="${esc(g.emoji)}" maxlength="16" style="width:60px"></td>
+      <td><input id="gp_${g.id}" value="${dollars(g.price_cents)}" inputmode="decimal" style="width:90px"></td><td class="muted">${num(g.coins)}</td>
+      <td><select id="gt_${g.id}">${tiers.map((t) => `<option ${t === g.tier ? "selected" : ""}>${t}</option>`).join("")}</select></td>
+      <td><input id="gs_${g.id}" value="${g.sort}" inputmode="numeric" style="width:54px"></td><td><input id="ga_${g.id}" type="checkbox" ${g.active ? "checked" : ""}></td>
+      <td>${w ? `<button class="btn ghost sm" data-op="giftSave" data-id="${g.id}">Save</button>` : ""}</td></tr>`).join("");
+  const addRow = w ? `<tr><td><input id="gn_new" placeholder="Name" maxlength="40" style="width:110px"></td><td><input id="ge_new" placeholder="🎁" maxlength="16" style="width:60px"></td>
+      <td><input id="gp_new" placeholder="0.00" inputmode="decimal" style="width:90px"></td><td></td><td><select id="gt_new">${tiers.map((t) => `<option>${t}</option>`).join("")}</select></td>
+      <td><input id="gs_new" value="50" inputmode="numeric" style="width:54px"></td><td><input id="ga_new" type="checkbox" checked></td><td><button class="btn good sm" data-op="giftAdd">Add gift</button></td></tr>` : "";
+  const catalog = `<div class="card" style="margin-bottom:18px"><h3>🎁 Gift shop</h3><div class="muted">The price is the gift's value in US dollars. The app shows it in coins. Animation size: small, big or epic. Turn a gift off to hide it from the shop.</div>
+    <div style="overflow:auto"><table><thead><tr><th>Name</th><th>Icon</th><th>Price ($)</th><th>Coins</th><th>Animation</th><th>Order</th><th>On</th><th></th></tr></thead><tbody>${giftRows}${addRow}</tbody></table></div></div>`;
+  const chips = ["pending", "approved", "paid", "rejected"].map((k) => `<button class="chip ${k === moneyState.status ? "on" : ""}" data-op="wdStatus" data-v="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("");
+  const wdRows = wds.length ? wds.map((x) => `<tr><td class="muted">${esc(ago(x.created_at))}</td><td>@${esc(x.username)}</td><td><b>$${dollars(x.amount_cents)}</b></td>
+      <td>${esc(x.bank_name)}<br>${esc(x.account_name)}<br><span class="muted">${esc(x.account_number)}</span></td><td>${esc(x.reference || "")}</td>
+      <td>${manage && x.status === "pending" ? `<button class="btn ghost sm" data-op="wdAct" data-a="approve" data-id="${x.id}">Approve</button> ` : ""}${manage && (x.status === "pending" || x.status === "approved") ? `<button class="btn good sm" data-op="wdAct" data-a="paid" data-id="${x.id}">Mark paid</button> <button class="btn danger sm" data-op="wdAct" data-a="reject" data-id="${x.id}">Reject</button>` : ""}</td></tr>`).join("")
+    : '<tr><td colspan="6" class="empty">Nothing here.</td></tr>';
+  const withdrawals = pay ? `<div class="card"><h3>🏦 Creator withdrawals</h3><div class="muted">Send the money from your Flutterwave dashboard (Transfers) to the bank details shown, then tap Mark paid and paste the transfer reference. Reject gives the money back to the creator's balance. Needs a fresh 2FA code. The cash-out button in the app only works when "Creator cash-out" is switched on in App settings.</div>
+    <div class="tools" style="margin:10px 0"><div class="chips">${chips}</div></div>
+    <div style="overflow:auto"><table><thead><tr><th>Asked</th><th>Creator</th><th>Amount</th><th>Pay to</th><th>Note</th><th></th></tr></thead><tbody>${wdRows}</tbody></table></div></div>` : "";
+  return cards + settings + catalog + withdrawals;
+}
+function collectMoney() {
+  const packs = [];
+  for (let i = 0; i < 8; i++) {
+    const c = parseInt(val("cp_c" + i), 10), p = Math.round(parseFloat(val("cp_p" + i)) * 100);
+    if (c > 0 && p > 0) packs.push({ coins: c, cents: p });
+  }
+  return { commission_pct: intv("mn_comm"), coin_value_micro: Math.round(parseFloat(val("mn_coin")) * 1e6), min_withdraw_cents: toCents("mn_min"),
+    hold_days: intv("mn_hold"), live_min_followers: intv("mn_fol"), live_require_verified: on("mn_ver"), coin_packs: packs };
+}
+const giftBody = (k) => ({ name: val("gn_" + k), emoji: val("ge_" + k), price_cents: toCents("gp_" + k), tier: val("gt_" + k), sort: intv("gs_" + k) || 0, active: on("ga_" + k) });
 
 /* ---------- 4. partners ---------- */
 async function viewPartners() {
@@ -750,6 +810,17 @@ document.addEventListener("click", (ev) => {
     },
     saveSettings: () => act(el, () => api(`/admin/settings/${d.g}`, { method: "PUT", body: { value: collectSettings(d.g) } }), "Saved", reloadPage),
     savePrices: () => act(el, () => api("/admin/settings/prices", { method: "PUT", body: { value: collectPrices() } }), "Prices saved", reloadPage),
+    saveMoney: () => act(el, () => api("/admin/settings/money", { method: "PUT", body: { value: collectMoney() } }), "Saved", reloadPage),
+    giftSave: () => act(el, () => api(`/admin/money/gifts/${d.id}`, { method: "PUT", body: giftBody(d.id) }), "Gift saved", reloadPage),
+    giftAdd: () => act(el, () => api("/admin/money/gifts", { method: "POST", body: giftBody("new") }), "Gift added", reloadPage),
+    wdStatus: () => { moneyState.status = d.v; reloadPage(); },
+    wdAct: async () => {
+      let reference = "";
+      if (d.a === "reject") { reference = prompt("Why is this rejected? The creator sees it."); if (!reference) return; }
+      if (d.a === "paid") { reference = prompt("Transfer reference from Flutterwave (optional):") || ""; }
+      if (!confirm(d.a === "paid" ? "Mark this withdrawal as PAID?" : d.a === "reject" ? "Reject and return the money to the creator?" : "Approve this withdrawal?")) return;
+      await act(el, () => api(`/admin/money/withdrawals/${d.id}`, { method: "POST", body: { action: d.a, reference } }), "Done", reloadPage);
+    },
     partnerGrant: () => {
       const days = intv("pg_days") || 0, coins = intv("pg_coins") || 0;
       if (!confirm(`Give @${val("pg_user").replace(/^@/, "")} ${days ? days + " days of Premium" : ""}${days && coins ? " and " : ""}${coins ? coins + " coins" : ""}?`)) return;

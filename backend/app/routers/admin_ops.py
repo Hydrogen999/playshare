@@ -266,7 +266,7 @@ class SettingsIn(BaseModel):
 def settings_save(group: str, data: SettingsIn, ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
     if group not in ops.DEFAULTS:
         raise HTTPException(404, "Unknown settings group.")
-    if group in ("prices", "maintenance", "version"):
+    if group in ("prices", "money", "maintenance", "version"):
         ctx.require_fresh()                 # money and lock-out switches need a recent 2FA code
     try:
         clean = ops.validate(group, data.value)

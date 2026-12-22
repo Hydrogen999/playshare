@@ -52,3 +52,4 @@ from app.models.ops import (  # noqa: F401,E402
 from app.models.live_location import LiveShare  # noqa: F401
 from app.models.snap import Snap  # noqa: F401
 from app.models.trip import Trip, TripWatcher  # noqa: F401
+from app.models.monetize import Gift, GiftLot, GiftSend, EarningsEntry, PayoutAccount, Withdrawal, LiveStream  # noqa: F401

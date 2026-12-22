@@ -23,7 +23,19 @@ DEFAULTS: dict[str, dict] = {
     "maintenance": {"on": False, "message": "Zuno is being updated. We will be back in a few minutes."},
     "banner": {"on": False, "text": "", "level": "info"},
     "version": {"min_android": "", "latest_android": "", "update_url": "", "message": "A new version of Zuno is required. Please update to keep using it."},
-    "features": {"calls": True, "word_battle": True, "sounds": True, "live_location": True, "snaps": True, "trips": True},
+    "features": {"calls": True, "word_battle": True, "sounds": True, "live_location": True, "snaps": True, "trips": True, "gifts": True, "live": True, "cashout": False},
+    "money": {
+        "commission_pct": 40,                  # Zuno keeps this % of every gift's value; the creator gets the rest
+        "coin_value_micro": 5000,              # what one coin is worth when a gift is valued: 5000 = $0.005
+        "min_withdraw_cents": 2000,            # smallest withdrawal: $20
+        "hold_days": 7,                        # new earnings can be withdrawn after this many days
+        "live_min_followers": 1000,
+        "live_require_verified": True,
+        "coin_packs": [
+            {"coins": 500, "cents": 399}, {"coins": 1200, "cents": 799},
+            {"coins": 3000, "cents": 1799}, {"coins": 8000, "cents": 3999},
+        ],
+    },
     "limits": {"reel_max_seconds": 90, "reels_per_day": 20, "strikes_to_suspend": 3, "auto_suspend_days": 7},
     "prices": {
         "verification_cents": 5000,
@@ -137,6 +149,29 @@ def validate(group: str, d: dict) -> dict:
                 "message": str(d.get("message", "")).strip()[:200] or DEFAULTS["version"]["message"]}
     if group == "features":
         return {k: _bool(d, k) for k in DEFAULTS["features"]}
+    if group == "money":
+        packs = d.get("coin_packs")
+        if not isinstance(packs, list) or not 1 <= len(packs) <= 8:
+            raise ValueError("Add between 1 and 8 coin packs.")
+        clean, seen = [], set()
+        for p in packs:
+            try:
+                coins, cents = int(p.get("coins")), int(p.get("cents"))
+            except (TypeError, ValueError, AttributeError):
+                raise ValueError("Each coin pack needs a number of coins and a price.") from None
+            if not 1 <= coins <= 10_000_000 or not 50 <= cents <= 1_000_000:
+                raise ValueError("A coin pack costs between $0.50 and $10,000 and holds 1 to 10,000,000 coins.")
+            if (coins, cents) in seen:
+                raise ValueError("Two coin packs are the same.")
+            seen.add((coins, cents))
+            clean.append({"coins": coins, "cents": cents})
+        return {"commission_pct": _int(d, "commission_pct", 0, 90, "Commission (%)"),
+                "coin_value_micro": _int(d, "coin_value_micro", 100, 100_000, "Coin value (millionths of a dollar)"),
+                "min_withdraw_cents": _int(d, "min_withdraw_cents", 100, 1_000_000, "Minimum withdrawal (cents)"),
+                "hold_days": _int(d, "hold_days", 0, 60, "Holding days"),
+                "live_min_followers": _int(d, "live_min_followers", 0, 10_000_000, "Followers needed to go live"),
+                "live_require_verified": _bool(d, "live_require_verified"),
+                "coin_packs": sorted(clean, key=lambda x: x["cents"])}
     if group == "limits":
         return {"reel_max_seconds": _int(d, "reel_max_seconds", 5, 180, "Reel length (seconds)"),
                 "reels_per_day": _int(d, "reels_per_day", 1, 200, "Reels per day"),
@@ -175,6 +210,9 @@ def public_config() -> dict:
                     "update_url": ver["update_url"], "message": ver["message"]},
         "features": get("features"),
         "limits": {"reel_max_seconds": lim["reel_max_seconds"], "reels_per_day": lim["reels_per_day"]},
+        "money": {"creator_share_pct": 100 - get("money")["commission_pct"], "min_withdraw_cents": get("money")["min_withdraw_cents"],
+                  "hold_days": get("money")["hold_days"], "live_min_followers": get("money")["live_min_followers"],
+                  "live_require_verified": get("money")["live_require_verified"]},
     }
 
 
