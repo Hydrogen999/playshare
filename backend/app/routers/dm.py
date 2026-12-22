@@ -20,6 +20,17 @@ router = APIRouter(prefix="/api/v1/dm", tags=["dm"])
 def _is_premium(db: Session, user_id: str) -> bool:
     return premium_bulk(db, [user_id]).get(user_id, False)
 
+def _preview(m) -> str:
+    mu = m.media_url or ""
+    if mu.startswith("live:"):
+        return "📍 Live location"
+    if mu.startswith("snap:"):
+        return "📸 Snap"
+    if mu.startswith("trip:"):
+        return "🛡️ Trip"
+    return m.content[:80] or "📷 Image"
+
+
 @router.post("/streak/{friend_id}/restore")
 def restore_streak_old(friend_id: str, me: User = Depends(get_current_user)):
     """Old free restore (anyone could restore any streak for nothing). Streaks now come from sharing Reels."""
@@ -62,7 +73,7 @@ def list_conversations(me: User = Depends(get_current_user), db: Session = Depen
             user_id=other,
             username=u.username if u else "unknown",
             avatar_id=u.profile.avatar_id if u and u.profile else "fox",
-            last_message=("📍 Live location" if (m.media_url or "").startswith("live:") else (m.content[:80] or "📷 Image")),
+            last_message=_preview(m),
             last_at=m.created_at.isoformat(),
             unread_count=unread,
             streak=streak_map.get(other, {}).get("count", 0),

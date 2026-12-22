@@ -23,7 +23,7 @@ DEFAULTS: dict[str, dict] = {
     "maintenance": {"on": False, "message": "Zuno is being updated. We will be back in a few minutes."},
     "banner": {"on": False, "text": "", "level": "info"},
     "version": {"min_android": "", "latest_android": "", "update_url": "", "message": "A new version of Zuno is required. Please update to keep using it."},
-    "features": {"calls": True, "word_battle": True, "sounds": True, "live_location": True},
+    "features": {"calls": True, "word_battle": True, "sounds": True, "live_location": True, "snaps": True, "trips": True},
     "limits": {"reel_max_seconds": 90, "reels_per_day": 20, "strikes_to_suspend": 3, "auto_suspend_days": 7},
     "prices": {
         "verification_cents": 5000,

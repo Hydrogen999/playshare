@@ -561,6 +561,14 @@ function addMessageToUI(m, highlightQuery = null) {
             <button onclick="window.location.href='/room?id=${roomCode}'" class="w-full bg-cyber-pink hover:bg-pink-500 text-white font-bold py-2 rounded-lg transition shadow-lg">Join Match</button>
         </div>`;
   } 
+  else if (m.media_url && /^(live|snap|trip):/.test(m.media_url)) {
+      // Live location, snaps and trips only work in the Zuno app: show a clear card, never a broken image.
+      const kind = m.media_url.split(":")[0];
+      const icon = kind === "live" ? "📍" : kind === "snap" ? "📸" : "🛡️";
+      const title = kind === "live" ? "Live location" : kind === "snap" ? "Snap" : "Trip";
+      const extra = kind === "trip" && m.content ? `<div class="text-xs text-slate-300 mt-1">${escapeHTML(m.content)}</div>` : "";
+      contentHtml = `<div class="rounded-xl border border-slate-600 bg-slate-900/70 px-3 py-2 min-w-[190px]"><div class="font-bold text-sm">${icon} ${title}</div>${extra}<div class="text-[11px] text-slate-400 mt-1">Open the Zuno app to see this.</div></div>`;
+  }
   else if (m.media_url && m.media_url.startsWith("gift:")) {
       const amount = m.media_url.split(":")[1];
       contentHtml = `
@@ -581,7 +589,7 @@ function addMessageToUI(m, highlightQuery = null) {
   }
 
   let mediaHtml = "";
-  if (!m.is_deleted && m.media_url && !m.media_url.startsWith("challenge:") && !m.media_url.startsWith("gift:")) {
+  if (!m.is_deleted && m.media_url && !m.media_url.startsWith("challenge:") && !m.media_url.startsWith("gift:") && !/^(live|snap|trip):/.test(m.media_url)) {
     const safeUrl = escapeHTML(m.media_url);
     if (m.media_url.match(/\.(mp4|webm|ogg|mov|mp3|wav|m4a)$/i)) mediaHtml = `<audio src="${safeUrl}" controls class="mt-2 w-48"></audio>`;
     else mediaHtml = `<img src="${safeUrl}" class="max-w-[200px] rounded-xl mt-1 border border-slate-700" />`;

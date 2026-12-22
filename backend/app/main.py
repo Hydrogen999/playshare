@@ -14,7 +14,7 @@ from app.routers import (
     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, pay, payments, promo,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word, live_location,
+    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word, live_location, snaps, trips,
 )
 from app.services import ops as ops_service
 from app.services.http_security import SecurityMiddleware, secret_key_problem
@@ -88,11 +88,29 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 print(f"[word tick failed] {e}")
 
+    async def _trip_loop():
+        """Every minute: tell friends about trips that have not arrived in time."""
+        from app.services import trips as _trips
+        from app.ws.dm import _push_dm, dm_hub
+        while True:
+            await asyncio.sleep(60)
+            def _once():
+                with SessionLocal() as s:
+                    return _trips.tick(s)
+            try:
+                for ev in await asyncio.to_thread(_once):
+                    await dm_hub.send_to_users([ev["recipient_id"], ev["owner_id"]], ev["payload"])
+                    await asyncio.to_thread(_push_dm, ev["owner_id"], ev["recipient_id"], ev["payload"].get("content") or "Trip alert", None)
+            except Exception as e:
+                print(f"[trip tick failed] {e}")
+
+    trip_task = asyncio.create_task(_trip_loop())
     task = asyncio.create_task(_purge_loop())
     word_task = asyncio.create_task(_word_loop())
     yield
     task.cancel()
     word_task.cancel()
+    trip_task.cancel()
 
 
 _docs_on = settings.DATABASE_URL.startswith("sqlite") or settings.ENABLE_DOCS
@@ -174,6 +192,8 @@ app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)
 app.include_router(live_location.router, dependencies=[Depends(ops_service.feature_on("live_location"))])
+app.include_router(snaps.router, dependencies=[Depends(ops_service.feature_on("snaps"))])
+app.include_router(trips.router, dependencies=[Depends(ops_service.feature_on("trips"))])
 app.include_router(reel_discovery.router)
 app.include_router(admin_ops.router)
 app.include_router(admin_ops.public)

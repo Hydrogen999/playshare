@@ -71,6 +71,20 @@ def _end(s: LiveShare, now: datetime) -> None:
     s.dest_name = s.dest_lat = s.dest_lng = None
 
 
+def _create_share(db: Session, me: User, friend_id: str, expires: datetime, lat, lng, accuracy, heading, speed,
+                  dest_name, dest_lat, dest_lng, now: datetime) -> LiveShare:
+    """Starting again to the same friend replaces the old share (one at a time per friend). No commit."""
+    for old in db.query(LiveShare).filter(LiveShare.owner_id == me.id, LiveShare.recipient_id == friend_id,
+                                          LiveShare.ended_at.is_(None)).with_for_update().all():
+        _end(old, now)
+    s = LiveShare(owner_id=me.id, recipient_id=friend_id, created_at=now, expires_at=expires)
+    _apply_point(s, lat, lng, accuracy, heading, speed, now)
+    _apply_destination(s, dest_name, dest_lat, dest_lng)
+    db.add(s)
+    db.flush()
+    return s
+
+
 def start(db: Session, me: User, friend_id: str, minutes, lat, lng, accuracy=None, heading=None, speed=None,
           dest_name=None, dest_lat=None, dest_lng=None, now: datetime | None = None) -> dict:
     now = now or _now()
@@ -87,16 +101,8 @@ def start(db: Session, me: User, friend_id: str, minutes, lat, lng, accuracy=Non
         raise LiveError(422, "We could not read your location. Turn on location and try again.")
     minutes = rules.minutes_ok(minutes)
 
-    # starting again to the same friend replaces the old share (one at a time per friend)
-    for old in db.query(LiveShare).filter(LiveShare.owner_id == me.id, LiveShare.recipient_id == friend_id,
-                                          LiveShare.ended_at.is_(None)).with_for_update().all():
-        _end(old, now)
-
-    s = LiveShare(owner_id=me.id, recipient_id=friend_id, created_at=now, expires_at=rules.expires_at(now, minutes))
-    _apply_point(s, lat, lng, accuracy, heading, speed, now)
-    _apply_destination(s, dest_name, dest_lat, dest_lng)
-    db.add(s)
-    db.flush()
+    s = _create_share(db, me, friend_id, rules.expires_at(now, minutes), lat, lng, accuracy, heading, speed,
+                      dest_name, dest_lat, dest_lng, now)
 
     mm = DirectMessage(sender_id=me.id, recipient_id=friend_id, content="Shared live location", media_url=f"live:{s.id}")
     db.add(mm)
@@ -201,8 +207,12 @@ def between(db: Session, me: User, friend_id: str, now: datetime | None = None) 
 def mine(db: Session, me: User, now: datetime | None = None) -> list[dict]:
     """Every share I am running right now (the app resumes sending after a restart)."""
     now = now or _now()
+    from app.models.trip import TripWatcher
+    from sqlalchemy import select
+    trip_shares = select(TripWatcher.share_id)
     rows = (db.query(LiveShare).filter(LiveShare.owner_id == me.id, LiveShare.ended_at.is_(None),
-                                       LiveShare.expires_at > now).order_by(LiveShare.created_at.desc()).all())
+                                       LiveShare.expires_at > now, LiveShare.id.notin_(trip_shares))
+            .order_by(LiveShare.created_at.desc()).all())
     return [view(db, r, now) for r in rows]
 
 
