@@ -259,6 +259,15 @@ export function openStatusViewer(groups, startIdx, meId) {
   show();
 }
 
+/** Same limits as the server (8 MB photo, 30 MB video): say so before a slow upload fails. */
+export function sizeProblem(f) {
+  if (!f) return "";
+  const mb = f.size / 1048576;
+  if (f.type.startsWith("video") && f.size > 30 * 1048576) return `That video is ${mb.toFixed(0)} MB. The limit is 30 MB. Trim it or pick a shorter one.`;
+  if (f.type.startsWith("image") && f.size > 8 * 1048576) return `That photo is ${mb.toFixed(0)} MB. The limit is 8 MB.`;
+  return "";
+}
+
 export function openStatusComposer(onDone) {
   const s = openSheet(`
     <div style="padding:4px 16px 10px">
@@ -286,6 +295,7 @@ export function openStatusComposer(onDone) {
     const text = $("#stText", s.el).value.trim(); const f = file.files[0];
     const err = $("#stErr", s.el);
     if (!text && !f) { err.textContent = "Write something or add a photo."; err.classList.remove("hidden"); return; }
+    const big = sizeProblem(f); if (big) { err.textContent = big; err.classList.remove("hidden"); return; }
     const b = e.currentTarget; b.classList.add("is-loading");
     try {
       const fd = new FormData(); fd.append("content", text); if (f) fd.append("media", f);
@@ -322,6 +332,7 @@ export function openReelUpload(onDone) {
   $("#rvPost", s.el).addEventListener("click", async (e) => {
     const f = file.files[0]; const err = $("#rvErr", s.el);
     if (!f) { err.textContent = "Choose a video first."; err.classList.remove("hidden"); return; }
+    const big = sizeProblem(f); if (big) { err.textContent = big; err.classList.remove("hidden"); return; }
     const b = e.currentTarget; b.classList.add("is-loading"); err.classList.add("hidden");
     try {
       const caption = $("#rvCap", s.el).value.trim();
@@ -360,6 +371,7 @@ export function openLifeUpload(onDone) {
   $("#lpPost", s.el).addEventListener("click", async (e) => {
     const f = file.files[0]; const err = $("#lpErr", s.el);
     if (!f) { err.textContent = "Choose a photo or video first."; err.classList.remove("hidden"); return; }
+    const big = sizeProblem(f); if (big) { err.textContent = big; err.classList.remove("hidden"); return; }
     const b = e.currentTarget; b.classList.add("is-loading");
     try {
       const fd = new FormData(); fd.append("caption", $("#lpCap", s.el).value.trim()); fd.append("file", f);

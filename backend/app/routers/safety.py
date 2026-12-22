@@ -46,6 +46,8 @@ def block_user(user_id: str, me: User = Depends(get_current_user), db: Session =
     ).delete(synchronize_session=False)
     from app.services.follow import remove_between
     remove_between(db, me.id, user_id)       # nobody follows anybody after a block
+    from app.services.live_location import end_between
+    end_between(db, me.id, user_id)          # and nobody sees anybody's live location
     db.commit()
     return {"ok": True}
 

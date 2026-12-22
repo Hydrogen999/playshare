@@ -173,6 +173,8 @@ def remove_friend(user_id: str, me: User = Depends(get_current_user), db: Sessio
     if not f:
         raise HTTPException(status_code=404, detail="Not friends")
     db.delete(f)
+    from app.services.live_location import end_between
+    end_between(db, me.id, user_id)          # no longer friends: live locations stop
     db.commit()
     return {"status": "removed"}
 

@@ -49,3 +49,4 @@ from app.models.sounds import ReelSound, Sound, SoundSave  # noqa: F401
 from app.models.ops import (  # noqa: F401,E402
     Announcement, AppSetting, Challenge, FeaturedSound, HashtagRule, PartnerGrant, Sanction, Takedown,
 )
+from app.models.live_location import LiveShare  # noqa: F401

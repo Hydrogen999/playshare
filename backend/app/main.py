@@ -14,7 +14,7 @@ from app.routers import (
     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, pay, payments, promo,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word,
+    users, xp, groups, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word, live_location,
 )
 from app.services import ops as ops_service
 from app.services.http_security import SecurityMiddleware, secret_key_problem
@@ -173,6 +173,7 @@ app.include_router(reel_share.router)
 app.include_router(verification.router)
 app.include_router(life.router)
 app.include_router(follow.router)
+app.include_router(live_location.router, dependencies=[Depends(ops_service.feature_on("live_location"))])
 app.include_router(reel_discovery.router)
 app.include_router(admin_ops.router)
 app.include_router(admin_ops.public)

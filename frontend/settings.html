@@ -131,6 +131,23 @@
       </div>
     </section>
 
+    <!-- Theme (Premium) Section -->
+    <section class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <div class="font-bold text-lg flex items-center gap-2">
+            🎨 Theme
+            <span class="text-[10px] uppercase tracking-widest text-amber-400 bg-amber-500/20 px-2 py-0.5 rounded border border-amber-500/40">👑 Premium</span>
+          </div>
+          <div class="text-xs text-slate-500">Pick the colours Zuno uses on this device</div>
+        </div>
+      </div>
+      <div id="themeGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3" role="radiogroup" aria-label="Theme"></div>
+      <p id="themeNote" class="text-[11px] text-amber-400 mt-3 hidden">
+        🔒 Themes are a Premium feature. <a href="/premium" class="underline">Upgrade to Premium</a> to change them.
+      </p>
+    </section>
+
     <!-- Save Button -->
     <button id="saveBtn" class="w-full rounded-lg bg-brand-600 hover:bg-brand-700 px-4 py-3 text-sm font-bold transition mb-6">
       Save Preferences
@@ -149,7 +166,7 @@
     <div class="mt-6 text-center text-xs text-slate-500">
       <a href="/terms" class="hover:text-slate-300">Terms</a> ·
       <a href="/privacy" class="hover:text-slate-300">Privacy</a> ·
-      <a href="/refund" hover:text-slate-300">Refund</a>
+      <a href="/refund" class="hover:text-slate-300">Refund</a>
     </div>
   </main>
 

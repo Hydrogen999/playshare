@@ -560,7 +560,7 @@ async function viewSettings() {
       ${field("v_min", "Minimum version (e.g. 1.4.0)", v.value.min_android)}${field("v_latest", "Latest version", v.value.latest_android)}
       ${field("v_url", "Download link (https://)", v.value.update_url)}${field("v_msg", "Message", v.value.message, 'maxlength="200"')}${save("version")}${meta(v)}</div>
     <div class="card"><h3>🔌 Feature switches</h3><div class="muted">Turn a feature off for everyone, instantly, without a new APK.</div>
-      ${toggle("f_calls", "Voice and video calls", f.value.calls)}${toggle("f_word_battle", "Word Battle", f.value.word_battle)}${toggle("f_sounds", "Sounds library", f.value.sounds)}${save("features")}${meta(f)}</div>
+      ${toggle("f_calls", "Voice and video calls", f.value.calls)}${toggle("f_word_battle", "Word Battle", f.value.word_battle)}${toggle("f_sounds", "Sounds library", f.value.sounds)}${toggle("f_live_location", "Live location sharing", f.value.live_location)}${save("features")}${meta(f)}</div>
     <div class="card"><h3>📏 Limits</h3>
       ${field("l_len", "Longest reel (seconds)", l.value.reel_max_seconds)}${field("l_day", "Reels one person can post per day", l.value.reels_per_day)}
       ${field("l_strikes", "Strikes before an automatic suspension", l.value.strikes_to_suspend)}${field("l_susp", "Length of that suspension (days)", l.value.auto_suspend_days)}${save("limits")}${meta(l)}</div>
@@ -570,7 +570,7 @@ function collectSettings(g) {
   if (g === "maintenance") return { on: on("m_on"), message: val("m_msg") };
   if (g === "banner") return { on: on("b_on"), text: val("b_text"), level: val("b_level") };
   if (g === "version") return { min_android: val("v_min"), latest_android: val("v_latest"), update_url: val("v_url"), message: val("v_msg") };
-  if (g === "features") return { calls: on("f_calls"), word_battle: on("f_word_battle"), sounds: on("f_sounds") };
+  if (g === "features") return { calls: on("f_calls"), word_battle: on("f_word_battle"), sounds: on("f_sounds"), live_location: on("f_live_location") };
   if (g === "limits") return { reel_max_seconds: intv("l_len"), reels_per_day: intv("l_day"), strikes_to_suspend: intv("l_strikes"), auto_suspend_days: intv("l_susp") };
 }
 

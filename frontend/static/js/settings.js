@@ -118,10 +118,44 @@ $("logoutBtn").addEventListener("click", () => {
   window.location.href = "/";
 });
 
+// ---- Theme picker (Premium only, same rule as the app) ----
+function renderThemes() {
+  const grid = $("themeGrid");
+  const Z = window.ZunoTheme;
+  if (!grid || !Z) return;
+  const cur = Z.current();
+  grid.innerHTML = "";
+  Object.keys(Z.palettes).forEach((id) => {
+    const p = Z.palettes[id];
+    const locked = !isPremium && id !== "dark";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(id === cur));
+    b.className = "rounded-xl border p-3 text-left transition " +
+      (id === cur ? "border-brand-500 ring-2 ring-brand-500/50 " : "border-slate-700 hover:border-slate-500 ") +
+      (locked ? "opacity-60" : "");
+    b.innerHTML =
+      '<div class="flex gap-1 mb-2">' +
+      [p.bg, p.surface2, p.brand, p.brandLight].map((c) => '<i class="h-6 flex-1 rounded" style="background:' + c + '"></i>').join("") +
+      '</div><div class="text-sm font-bold flex items-center justify-between"><span class="tn"></span><span class="tm text-xs"></span></div>';
+    b.querySelector(".tn").textContent = p.name;
+    b.querySelector(".tm").textContent = locked ? "🔒" : (id === cur ? "✓" : "");
+    b.addEventListener("click", () => {
+      if (locked) { $("themeNote").classList.remove("hidden"); showMsg("Themes are a Premium feature.", "error"); return; }
+      Z.set(id);
+      renderThemes();
+    });
+    grid.appendChild(b);
+  });
+  $("themeNote").classList.toggle("hidden", isPremium);
+}
+
 async function boot() {
   if (!api.getToken()) { window.location.href = "/"; return; }
   renderPermission();
   await loadSettings();
+  renderThemes();
   initSoundToggle();
 }
 

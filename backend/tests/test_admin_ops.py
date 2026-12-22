@@ -42,8 +42,8 @@ def test_banner_and_limits():
 
 
 def test_features_default_on_and_unknown_keys_ignored():
-    assert ops.validate("features", {"calls": False}) == {"calls": False, "word_battle": False, "sounds": False}
-    assert ops._merge("features", {"calls": False, "evil": 1}) == {"calls": False, "word_battle": True, "sounds": True}
+    assert ops.validate("features", {"calls": False}) == {"calls": False, "word_battle": False, "sounds": False, "live_location": False}
+    assert ops._merge("features", {"calls": False, "evil": 1}) == {"calls": False, "word_battle": True, "sounds": True, "live_location": True}
 
 
 def test_role_permissions():

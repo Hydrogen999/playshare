@@ -62,7 +62,7 @@ def list_conversations(me: User = Depends(get_current_user), db: Session = Depen
             user_id=other,
             username=u.username if u else "unknown",
             avatar_id=u.profile.avatar_id if u and u.profile else "fox",
-            last_message=m.content[:80] or "📷 Image",
+            last_message=("📍 Live location" if (m.media_url or "").startswith("live:") else (m.content[:80] or "📷 Image")),
             last_at=m.created_at.isoformat(),
             unread_count=unread,
             streak=streak_map.get(other, {}).get("count", 0),
