@@ -30,10 +30,11 @@ DEFAULTS: dict[str, dict] = {
         "min_withdraw_cents": 2000,            # smallest withdrawal: $20
         "hold_days": 7,                        # new earnings can be withdrawn after this many days
         "live_min_followers": 1000,
-        "live_require_verified": True,
-        "coin_packs": [
-            {"coins": 500, "cents": 399}, {"coins": 1200, "cents": 799},
-            {"coins": 3000, "cents": 1799}, {"coins": 8000, "cents": 3999},
+        "coin_max_cents": 500,                 # gifts above this price are real money only
+        "coin_alert_threshold": 5000,          # tell admins when one credit is this big
+        "coin_packs": [   # 0.5 cent per coin, same as coin_value_micro
+            {"coins": 500, "cents": 250}, {"coins": 1200, "cents": 600},
+            {"coins": 3000, "cents": 1500}, {"coins": 8000, "cents": 4000},
         ],
     },
     "limits": {"reel_max_seconds": 90, "reels_per_day": 20, "strikes_to_suspend": 3, "auto_suspend_days": 7},
@@ -170,7 +171,9 @@ def validate(group: str, d: dict) -> dict:
                 "min_withdraw_cents": _int(d, "min_withdraw_cents", 100, 1_000_000, "Minimum withdrawal (cents)"),
                 "hold_days": _int(d, "hold_days", 0, 60, "Holding days"),
                 "live_min_followers": _int(d, "live_min_followers", 0, 10_000_000, "Followers needed to go live"),
-                "live_require_verified": _bool(d, "live_require_verified"),
+                "coin_max_cents": _int({"coin_max_cents": 500, **d}, "coin_max_cents", 0, 1_000_000, "Coin gift limit (cents)"),
+                "coin_alert_threshold": _int({"coin_alert_threshold": 5000, **d}, "coin_alert_threshold", 1, 10_000_000, "Coin alert size"),
+                
                 "coin_packs": sorted(clean, key=lambda x: x["cents"])}
     if group == "limits":
         return {"reel_max_seconds": _int(d, "reel_max_seconds", 5, 180, "Reel length (seconds)"),
@@ -212,7 +215,7 @@ def public_config() -> dict:
         "limits": {"reel_max_seconds": lim["reel_max_seconds"], "reels_per_day": lim["reels_per_day"]},
         "money": {"creator_share_pct": 100 - get("money")["commission_pct"], "min_withdraw_cents": get("money")["min_withdraw_cents"],
                   "hold_days": get("money")["hold_days"], "live_min_followers": get("money")["live_min_followers"],
-                  "live_require_verified": get("money")["live_require_verified"]},
+                  "live_require_verified": False},
     }
 
 

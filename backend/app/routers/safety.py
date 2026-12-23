@@ -128,6 +128,8 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
         db.add(UserReport(reporter_id=me.id, target_type=data.target_type, target_id=data.target_id,
                           reported_user_id=reported, reason=reason, details=details))
         db.commit()
+        from app.services.report_watch import check
+        check(db, reported)
     return {"ok": True}
 
 

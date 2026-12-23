@@ -618,7 +618,7 @@ async function viewMoney() {
       <div>${field("mn_min", "Smallest withdrawal (US dollars)", dollars(v.min_withdraw_cents))}</div>
       <div>${field("mn_hold", "Days before new earnings can be withdrawn", v.hold_days)}</div>
       <div>${field("mn_fol", "Followers needed to go live", v.live_min_followers)}</div></div>
-    ${toggle("mn_ver", "Only verified accounts can go live", v.live_require_verified)}
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"><div>${field("mn_cmax", "Highest gift price coins can buy (US dollars)", dollars(v.coin_max_cents))}</div><div>${field("mn_alert", "Alert me when one credit reaches (coins)", v.coin_alert_threshold)}</div></div>
     <div class="muted" id="mn_example" style="margin:6px 0">Example: on a $500 gift Zuno keeps $${(500 * v.commission_pct / 100).toFixed(2)} and the creator gets $${(500 * (100 - v.commission_pct) / 100).toFixed(2)}.</div>
     <h3 style="font-size:15px;margin-top:14px">Coin packs people can buy</h3>${packRows}
     ${w ? '<div class="row" style="margin-top:12px"><button class="btn" data-op="saveMoney">Save</button></div>' : ""}${meta(m)}</div>`;
@@ -642,7 +642,9 @@ async function viewMoney() {
   const withdrawals = pay ? `<div class="card"><h3>🏦 Creator withdrawals</h3><div class="muted">Send the money from your Flutterwave dashboard (Transfers) to the bank details shown, then tap Mark paid and paste the transfer reference. Reject gives the money back to the creator's balance. Needs a fresh 2FA code. The cash-out button in the app only works when "Creator cash-out" is switched on in App settings.</div>
     <div class="tools" style="margin:10px 0"><div class="chips">${chips}</div></div>
     <div style="overflow:auto"><table><thead><tr><th>Asked</th><th>Creator</th><th>Amount</th><th>Pay to</th><th>Note</th><th></th></tr></thead><tbody>${wdRows}</tbody></table></div></div>` : "";
-  return cards + settings + catalog + withdrawals;
+  const al = pay ? await api("/admin/money/coin-alerts") : [];
+  const alerts = `<div class="card" style="margin-bottom:18px"><h3>🚨 Security alerts</h3><div style="overflow:auto"><table><tbody>${al.map((x) => `<tr><td class="muted">${esc(ago(x.at))}</td><td>@${esc(x.username || "?")}</td><td>${x.coins ? num(x.coins) + " coins" : ""}</td><td>${esc(x.reason)}</td><td><button class="btn danger sm" data-op="alertSuspend" data-id="${esc(x.user_id)}">Suspend 7 days</button></td></tr>`).join("") || '<tr><td class="empty">No alerts.</td></tr>'}</tbody></table></div></div>`;
+  return alerts + cards + settings + catalog + withdrawals;
 }
 function collectMoney() {
   const packs = [];
@@ -651,7 +653,7 @@ function collectMoney() {
     if (c > 0 && p > 0) packs.push({ coins: c, cents: p });
   }
   return { commission_pct: intv("mn_comm"), coin_value_micro: Math.round(parseFloat(val("mn_coin")) * 1e6), min_withdraw_cents: toCents("mn_min"),
-    hold_days: intv("mn_hold"), live_min_followers: intv("mn_fol"), live_require_verified: on("mn_ver"), coin_packs: packs };
+    hold_days: intv("mn_hold"), live_min_followers: intv("mn_fol"), coin_max_cents: toCents("mn_cmax"), coin_alert_threshold: intv("mn_alert"), coin_packs: packs };
 }
 const giftBody = (k) => ({ name: val("gn_" + k), emoji: val("ge_" + k), price_cents: toCents("gp_" + k), tier: val("gt_" + k), sort: intv("gs_" + k) || 0, active: on("ga_" + k) });
 
@@ -810,6 +812,7 @@ document.addEventListener("click", (ev) => {
     },
     saveSettings: () => act(el, () => api(`/admin/settings/${d.g}`, { method: "PUT", body: { value: collectSettings(d.g) } }), "Saved", reloadPage),
     savePrices: () => act(el, () => api("/admin/settings/prices", { method: "PUT", body: { value: collectPrices() } }), "Prices saved", reloadPage),
+    alertSuspend: () => act(el, () => api(`/admin/users/${el.dataset.id}/suspend`, { method: "POST", body: { days: 7, reason: "Security alert review" } }), "Suspended", reloadPage),
     saveMoney: () => act(el, () => api("/admin/settings/money", { method: "PUT", body: { value: collectMoney() } }), "Saved", reloadPage),
     giftSave: () => act(el, () => api(`/admin/money/gifts/${d.id}`, { method: "PUT", body: giftBody(d.id) }), "Gift saved", reloadPage),
     giftAdd: () => act(el, () => api("/admin/money/gifts", { method: "POST", body: giftBody("new") }), "Gift added", reloadPage),
@@ -1064,6 +1067,19 @@ $("burger").addEventListener("click", () => $("side").classList.toggle("open"));
   try { const m = await api("/admin/auth/me"); me = { username: m.username, role: m.role, role_label: m.role_label, perms: m.perms, pw_warn: (me && me.pw_warn) || "" }; sessionStorage.setItem(ME_KEY, JSON.stringify(me)); enter(); }
   catch (_) { signOut(""); }
 })();
+let lastAlert = null;
+setInterval(async () => {
+  try {
+    const top = (await api("/admin/money/coin-alerts"))[0], at = top ? top.at : "";
+    if (lastAlert !== null && at > lastAlert) {
+      const b = document.createElement("div");
+      b.textContent = "🚨 New security alert: @" + (top.username || "?") + ". Open the money page. (tap to close)";
+      b.style.cssText = "position:fixed;top:12px;right:12px;z-index:999;background:#b91c1c;color:#fff;padding:14px;border-radius:10px";
+      b.onclick = () => b.remove(); document.body.append(b);
+    }
+    lastAlert = at;
+  } catch (e) { /* signed out or no permission */ }
+}, 30000);
 </script>
 </body>
 </html>

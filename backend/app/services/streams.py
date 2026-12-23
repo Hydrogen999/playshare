@@ -56,7 +56,7 @@ def eligibility(db: Session, user: User) -> dict:
     verified = user.id in verified_bulk(db, [user.id])
     ok, reason = rules.can_go_live(followers, verified, m)
     return {"ok": ok, "reason": reason, "followers": followers, "needed_followers": m["live_min_followers"],
-            "verified": verified, "needs_verified": bool(m["live_require_verified"]), "video_ready": livekit_token.configured()}
+            "verified": verified, "needs_verified": False, "video_ready": livekit_token.configured()}
 
 
 def view(db: Session, s: LiveStream, with_host: bool = True) -> dict:

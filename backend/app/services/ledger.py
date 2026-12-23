@@ -3,6 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.coin_alert import CoinAlert
 from app.models.token import LedgerEntry, LedgerTransaction, TokenAccount
 from app.models.user import Profile, User
 
@@ -115,6 +116,9 @@ def grant_tokens(
 ) -> LedgerTransaction:
     if amount <= 0:
         raise LedgerError("Amount must be positive")
+    from app.services import ops
+    if amount >= ops.get("money", db)["coin_alert_threshold"]:
+        db.add(CoinAlert(user_id=user_id, amount=amount, reason=reason[:200]))
     return post_transaction(
         db,
         tx_type="grant",

@@ -47,9 +47,10 @@ def test_rules_balances_and_go_live():
     ent = [(1000, now - timedelta(days=8)), (500, now + timedelta(days=3)), (-400, now)]
     assert rules.balances(ent, now) == (600, 500)
     m = {"live_require_verified": True, "live_min_followers": 1000}
-    assert rules.can_go_live(5000, False, m)[0] is False
-    assert rules.can_go_live(999, True, m)[0] is False and "1 " not in rules.can_go_live(999, True, m)[1]
-    assert rules.can_go_live(1000, True, m) == (True, "")
+    assert rules.can_go_live(5000, False, m) == (True, "")
+    assert rules.can_go_live(0, True, m) == (True, "")
+    assert rules.can_go_live(999, False, m)[0] is False
+    assert rules.can_go_live(1000, False, m) == (True, "")
 
 
 def test_rules_account():

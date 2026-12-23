@@ -36,6 +36,14 @@ def overview(ctx: AdminContext = Depends(require_perm("payouts.read")), db: Sess
     return svc.overview(db)
 
 
+@router.get("/coin-alerts")
+def coin_alerts(ctx: AdminContext = Depends(require_perm("payouts.read")), db: Session = Depends(get_db)):
+    from app.models.coin_alert import CoinAlert
+    from app.models.user import User
+    rows = db.query(CoinAlert, User.username).outerjoin(User, User.id == CoinAlert.user_id).order_by(CoinAlert.id.desc()).limit(100)
+    return [{"user_id": a.user_id, "username": n, "coins": a.amount, "reason": a.reason, "at": a.created_at.isoformat()} for a, n in rows]
+
+
 @router.get("/gifts")
 def gifts(ctx: AdminContext = Depends(require_perm("settings.read")), db: Session = Depends(get_db)):
     return svc.catalog(db, include_inactive=True)

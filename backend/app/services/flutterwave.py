@@ -1,6 +1,7 @@
 """Flutterwave integration — global USD/EUR/GBP payments."""
 
 import asyncio
+import base64
 import uuid
 from datetime import datetime, timezone
 
@@ -86,13 +87,23 @@ async def initialize_transaction(
     pack_id: str,
 ) -> dict:
     """Create Purchase row + initialize Flutterwave transaction."""
-    pack = get_usd_pack(pack_id)
+    if pack_id.startswith("gift:"):          # "gift:<id>:<qty>", price comes from the server
+        from app.models.monetize import Gift
+        _, gid, qty = (pack_id.split(":") + ["", ""])[:3]
+        g = db.get(Gift, gid)
+        ok = g is not None and g.active and qty.isdigit() and 1 <= int(qty) <= 99
+        pack = {"coins": 0, "amount_usd": g.price_cents * int(qty) / 100, "label": f"{qty} x {g.name}",
+                "price_label": f"${g.price_cents * int(qty) / 100:,.2f}"} if ok else None
+    else:
+        pack = get_usd_pack(pack_id)
     if not pack:
         return {"ok": False, "error": "Invalid pack"}
 
     if not is_flw_configured():
         return {"ok": False, "error": "Global payments not configured yet"}
 
+    if pack_id.startswith("gift:"):
+        pack_id = f"gift:{base64.urlsafe_b64encode(uuid.UUID(gid).bytes).decode().rstrip('=')}:{qty}"
     tx_ref = f"flw_{uuid.uuid4().hex[:24]}"
     amount_cents = int(round(pack["amount_usd"] * 100))
 
@@ -156,7 +167,7 @@ async def verify_transaction(db: Session, tx_ref: str) -> dict:
     if not is_flw_configured():
         return {"ok": False, "error": "Not configured"}
 
-    purchase = db.query(Purchase).filter(Purchase.reference == tx_ref).first()
+    purchase = db.query(Purchase).filter(Purchase.reference == tx_ref).with_for_update().first()
     if not purchase:
         return {"ok": False, "error": "Unknown reference"}
 
@@ -186,21 +197,27 @@ async def verify_transaction(db: Session, tx_ref: str) -> dict:
     if problem:
         return {"ok": False, "error": f"{problem} — contact support"}
 
-    purchase.status = "paid"
-    purchase.paystack_ref = str(tx.get("id"))
-    purchase.paid_at = datetime.now(timezone.utc)
-    db.commit()
-
+    # one commit: "paid" and the goods are saved together, or neither is
     try:
-        grant_tokens(
-            db,
-            purchase.user_id,
-            purchase.coins,
-            reason=f"purchase_{purchase.pack_id}",
-            idempotency_key=f"flw_grant:{purchase.reference}",
-        )
+        purchase.status = "paid"
+        purchase.paystack_ref = str(tx.get("id"))
+        purchase.paid_at = datetime.now(timezone.utc)
+        if purchase.pack_id.startswith("gift:"):
+            from app.models.monetize import GiftLot
+            _, key, qty = purchase.pack_id.split(":")
+            gid = str(uuid.UUID(bytes=base64.urlsafe_b64decode(key + "==")))
+            unit = purchase.amount_kobo // int(qty)
+            lot = db.query(GiftLot).filter_by(user_id=purchase.user_id, gift_id=gid, unit_cents=unit).with_for_update().first()
+            if lot is None:
+                lot = GiftLot(user_id=purchase.user_id, gift_id=gid, unit_cents=unit, quantity=0)
+                db.add(lot)
+            lot.quantity += int(qty)
+        else:
+            grant_tokens(db, purchase.user_id, purchase.coins, reason=f"purchase_{purchase.pack_id}",
+                         idempotency_key=f"flw_grant:{purchase.reference}")
         db.commit()
     except Exception as e:
+        db.rollback()
         return {"ok": False, "error": f"Grant failed: {e}"}
 
     return {"ok": True, "coins": purchase.coins}

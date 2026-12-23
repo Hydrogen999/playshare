@@ -5,10 +5,6 @@ const $ = (id) => document.getElementById(id);
 // Track which currency is selected
 let currentCurrency = "ngn"; 
 
-const NGN_PLANS = [
-  { id: "monthly", label: "Premium Monthly", price_label: "₦1000 / month" },
-  { id: "yearly", label: "Premium Yearly", price_label: "₦10,000 / year", savings: "Save ₦2000" }
-];
 
 const USD_PLANS = [
   { id: "monthly", label: "Premium Monthly", price_label: "$3.50 / month" },
@@ -29,7 +25,7 @@ function showMsg(text, type = "info") {
 
 function renderPlans() {
   const grid = $("plansGrid");
-  const plans = currentCurrency === "usd" ? USD_PLANS : NGN_PLANS;
+  const plans = USD_PLANS;
   
   grid.innerHTML = plans.map((p) => {
     const isYearly = p.id === "yearly";

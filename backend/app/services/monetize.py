@@ -39,7 +39,7 @@ def seed_defaults(db: Session) -> None:
 
 def gift_view(g: Gift, m: dict) -> dict:
     return {"id": g.id, "name": g.name, "emoji": g.emoji, "tier": g.tier, "price_cents": g.price_cents, "active": g.active,
-            "sort": g.sort, "coins": rules.coins_for_cents(g.price_cents, m["coin_value_micro"])}
+            "sort": g.sort, "cash_only": g.price_cents > m["coin_max_cents"], "coins": rules.coins_for_cents(g.price_cents, m["coin_value_micro"])}
 
 
 def catalog(db: Session, include_inactive: bool = False) -> list[dict]:
@@ -75,6 +75,8 @@ def buy(db: Session, user: User, gift_id: str, qty) -> dict:
     if g is None or not g.active:
         raise MoneyError(404, "This gift is not in the shop.")
     m = ops.get("money", db)
+    if g.price_cents > m["coin_max_cents"]:
+        raise MoneyError(403, "This gift can only be bought with real money.")
     coins = rules.coins_for_cents(g.price_cents, m["coin_value_micro"]) * qty
     try:
         post_transaction(db, "gift_buy", [(user.id, -coins), (TREASURY_ACCOUNT, coins)], notes=f"{qty} x {g.name}", created_by=user.id)

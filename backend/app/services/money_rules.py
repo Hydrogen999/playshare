@@ -41,12 +41,11 @@ def balances(entries, now: datetime) -> tuple[int, int]:
 
 
 def can_go_live(followers: int, verified: bool, m: dict) -> tuple[bool, str]:
-    if m.get("live_require_verified", True) and not verified:
-        return False, "Only verified accounts can go live. Get verified first."
-    need = int(m.get("live_min_followers", 0))
-    if followers < need:
-        return False, f"You need {need:,} followers to go live. You have {followers:,}."
-    return True, ""
+    """Verified accounts can always go live. Others need enough followers."""
+    need = int(m.get("live_min_followers", 1000))
+    if verified or followers >= need:
+        return True, ""
+    return False, f"Get verified, or reach {need:,} followers to go live. You have {followers:,}."
 
 
 _NAME = re.compile(r"^[A-Za-z0-9 .,'&()/-]{2,80}$")

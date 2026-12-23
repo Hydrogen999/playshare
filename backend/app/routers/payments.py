@@ -51,6 +51,7 @@ async def checkout(
     me: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    raise HTTPException(410, "Payments are now in US dollars. Please update the app.")
     result = await initialize_transaction(db, me.id, me.email, data.pack_id)
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=result["error"])
