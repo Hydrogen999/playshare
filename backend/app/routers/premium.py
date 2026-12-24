@@ -94,7 +94,8 @@ async def subscribe_flw(
 
     # Flutterwave prices in USD (Monthly = $5, Yearly = $50)
     from app.services.restrict import premium_cents
-    usd_price = f"{premium_cents(me, data.plan_id, db, request.headers.get("cf-ipcountry", "")) / 100:.2f}"
+    ip = request.headers.get("cf-ipcountry", "")
+    usd_price = f"{premium_cents(me, data.plan_id, db, ip) / 100:.2f}"
     
     reference = f"psm_flw_{uuid.uuid4().hex[:20]}"
 
