@@ -99,3 +99,6 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+# Calls/messages and announcements once used two names for the same Firebase key: either one works.
+settings.FCM_SERVICE_ACCOUNT_JSON = settings.FCM_SERVICE_ACCOUNT_JSON or settings.FIREBASE_SERVICE_ACCOUNT_JSON
+settings.FIREBASE_SERVICE_ACCOUNT_JSON = settings.FCM_SERVICE_ACCOUNT_JSON
