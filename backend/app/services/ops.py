@@ -24,6 +24,11 @@ DEFAULTS: dict[str, dict] = {
     "banner": {"on": False, "text": "", "level": "info"},
     "version": {"min_android": "", "latest_android": "", "update_url": "", "message": "A new version of Zuno is required. Please update to keep using it."},
     "features": {"calls": True, "word_battle": True, "sounds": True, "live_location": True, "snaps": True, "trips": True, "gifts": True, "live": True, "cashout": False},
+    "restrictions": {
+        "premium_africa_cents": 100, "premium_asia_cents": 350, "premium_other_cents": 500,   # monthly; yearly = 10x
+        "daily_spend_cents": 10000, "new_account_spend_cents": 2000, "max_withdraw_cents": 50000,
+        "report_reporters": 5, "report_hold_hours": 24, "frozen_users": "",
+    },
     "money": {
         "commission_pct": 40,                  # Zuno keeps this % of every gift's value; the creator gets the rest
         "coin_value_micro": 5000,              # what one coin is worth when a gift is valued: 5000 = $0.005
@@ -150,6 +155,10 @@ def validate(group: str, d: dict) -> dict:
                 "message": str(d.get("message", "")).strip()[:200] or DEFAULTS["version"]["message"]}
     if group == "features":
         return {k: _bool(d, k) for k in DEFAULTS["features"]}
+    if group == "restrictions":
+        out = {k: _int(d, k, 1, 10_000_000, k.replace("_", " ")) for k in DEFAULTS[group] if k != "frozen_users"}
+        out["frozen_users"] = str(d.get("frozen_users", ""))[:5000]
+        return out
     if group == "money":
         packs = d.get("coin_packs")
         if not isinstance(packs, list) or not 1 <= len(packs) <= 8:

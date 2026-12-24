@@ -144,6 +144,7 @@ export const api = {
   premiumPlans: () => request("/api/v1/premium/plans"),
   premiumStatus: () => request("/api/v1/premium/status"),
   premiumSubscribe: (planId) => request("/api/v1/premium/subscribe", { method: "POST", body: { plan_id: planId } }),
+  premiumPrice: () => request("/api/v1/premium/price"),
   premiumVerify: (reference) => request(`/api/v1/premium/verify/${reference}`),
 
   // ---- leaderboards ----

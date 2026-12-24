@@ -173,6 +173,8 @@ def feed(db: Session, viewer: User, tab: str, offset: int, limit: int) -> dict:
         rows.sort(key=lambda r: rules.score(r.views, r.likes, r.comments, r.shares,
                                             (now - _aware(r.created_at)).total_seconds() / 3600), reverse=True)
         rows = _meta_rules.spread_authors(rows, lambda r: r.user_id)     # one creator cannot fill a page
+        from app.services.access import local_first
+        rows = local_first(db, viewer.id, rows, lambda r: r.user_id)
     chunk, nxt = rules.page(rows, offset, limit)
     return {"reels": _present(db, chunk, viewer.id), "next_offset": nxt}
 

@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -70,10 +70,18 @@ async def verify(
     return result
 
 
+@router.get("/price")
+def price(request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services.restrict import premium_cents
+    ip = request.headers.get("cf-ipcountry", "")
+    return {p: premium_cents(me, p, db, ip) for p in ("monthly", "yearly")}
+
+
 # --- FLUTTERWAVE (USD/Global) ---
 @router.post("/subscribe/flw")
 async def subscribe_flw(
     data: SubscribeIn,
+    request: Request,
     me: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -85,7 +93,8 @@ async def subscribe_flw(
         raise HTTPException(status_code=400, detail="Global payments not configured")
 
     # Flutterwave prices in USD (Monthly = $5, Yearly = $50)
-    usd_price = "5.00" if data.plan_id == "monthly" else "50.00"
+    from app.services.restrict import premium_cents
+    usd_price = f"{premium_cents(me, data.plan_id, db, request.headers.get("cf-ipcountry", "")) / 100:.2f}"
     
     reference = f"psm_flw_{uuid.uuid4().hex[:20]}"
 
@@ -106,6 +115,7 @@ async def subscribe_flw(
         "tx_ref": reference,
         "amount": usd_price,
         "currency": "USD",
+        "payment_options": "card",   # so the card's country can be checked
         "redirect_url": callback,
         "customer": {"email": me.email, "name": me.username},
         "customizations": {"title": "Zuno Premium", "description": plan["label"]},

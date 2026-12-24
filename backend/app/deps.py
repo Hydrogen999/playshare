@@ -1,4 +1,6 @@
 import jwt
+from fastapi import Request
+from app.models import access_event  # noqa: F401  (registers the table before create_all)
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -12,6 +14,7 @@ bearer = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
+    request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> User:
@@ -40,6 +43,8 @@ def get_current_user(
         raise HTTPException(status_code=403, detail=f"Your account is suspended until {until}. Reason: {susp.reason}")
     if not token_ok(db, user.id, payload.get("iat")):
         raise HTTPException(status_code=401, detail="Session ended. Please sign in again.")
+    from app.services.access import record
+    record(db, user.id, request)
     return user
 
 

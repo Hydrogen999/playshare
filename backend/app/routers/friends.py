@@ -341,9 +341,14 @@ def suggestions(limit: int = 15, me: User = Depends(get_current_user), db: Sessi
         more = (db.query(User).filter(User.is_banned.is_(False), ~User.id.in_(list(skip | set(ranked))))
                 .order_by(User.created_at.desc()).limit(limit * 3).all())
         ranked += [u.id for u in more]
+    from app.services.access import local_users
+    have = set(ranked)
+    ranked += [i for i in local_users(db, me.id, skip, limit * 3) if i not in have]
 
     closed = {r.user_id for r in db.query(UserSafety).filter(UserSafety.user_id.in_(ranked), UserSafety.p_add == "nobody").all()} if ranked else set()
-    ranked = [i for i in ranked if i not in closed][:limit]
+    ranked = [i for i in ranked if i not in closed]
+    from app.services.access import local_first
+    ranked = local_first(db, me.id, ranked, lambda i: i)[:limit]
     ex = extras(db, ranked)
     frames = get_frame_styles_bulk(db, ranked)
     prem = premium_bulk(db, ranked)

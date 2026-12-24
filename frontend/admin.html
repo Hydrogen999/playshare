@@ -644,7 +644,11 @@ async function viewMoney() {
     <div style="overflow:auto"><table><thead><tr><th>Asked</th><th>Creator</th><th>Amount</th><th>Pay to</th><th>Note</th><th></th></tr></thead><tbody>${wdRows}</tbody></table></div></div>` : "";
   const al = pay ? await api("/admin/money/coin-alerts") : [];
   const alerts = `<div class="card" style="margin-bottom:18px"><h3>🚨 Security alerts</h3><div style="overflow:auto"><table><tbody>${al.map((x) => `<tr><td class="muted">${esc(ago(x.at))}</td><td>@${esc(x.username || "?")}</td><td>${x.coins ? num(x.coins) + " coins" : ""}</td><td>${esc(x.reason)}</td><td><button class="btn danger sm" data-op="alertSuspend" data-id="${esc(x.user_id)}">Suspend 7 days</button></td></tr>`).join("") || '<tr><td class="empty">No alerts.</td></tr>'}</tbody></table></div></div>`;
-  return alerts + cards + settings + catalog + withdrawals;
+  const r = all.restrictions.value;
+  const labels = { premium_africa_cents: "Premium monthly, Africa (US cents)", premium_asia_cents: "Premium monthly, Asia and Arab (cents)", premium_other_cents: "Premium monthly, everyone else (cents)", daily_spend_cents: "Daily spend limit (cents)", new_account_spend_cents: "Daily limit, accounts under 7 days (cents)", max_withdraw_cents: "Largest withdrawal (cents)", report_reporters: "Reporters needed for auto hold", report_hold_hours: "Auto hold length (hours)", frozen_users: "Frozen usernames (separate with spaces)" };
+  const rules = `<div class="card" style="margin-bottom:18px"><h3>Restrictions and Premium prices</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">${Object.keys(labels).map((k) => `<div><label for="rs_${k}">${labels[k]}</label><input id="rs_${k}" data-rs="${k}" type="text" value="${esc(r[k])}"></div>`).join("")}</div><button class="btn" data-op="saveRules">Save restrictions</button></div>`;
+  const rec = `<div class="card" style="margin-bottom:18px"><h3>Records for a police or court request</h3><input id="rec_user" type="text" placeholder="username"><button class="btn" data-op="getRecords">Download records</button></div>`;
+  return rec + alerts + rules + cards + settings + catalog + withdrawals;
 }
 function collectMoney() {
   const packs = [];
@@ -813,6 +817,14 @@ document.addEventListener("click", (ev) => {
     saveSettings: () => act(el, () => api(`/admin/settings/${d.g}`, { method: "PUT", body: { value: collectSettings(d.g) } }), "Saved", reloadPage),
     savePrices: () => act(el, () => api("/admin/settings/prices", { method: "PUT", body: { value: collectPrices() } }), "Prices saved", reloadPage),
     alertSuspend: () => act(el, () => api(`/admin/users/${el.dataset.id}/suspend`, { method: "POST", body: { days: 7, reason: "Security alert review" } }), "Suspended", reloadPage),
+    getRecords: () => act(el, async () => {
+      const name = document.getElementById("rec_user").value.trim();
+      const data = await api(`/admin/money/records/${encodeURIComponent(name)}`);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      link.download = `records-${name}.json`; link.click();
+    }, "Downloaded"),
+    saveRules: () => act(el, () => api("/admin/settings/restrictions", { method: "PUT", body: { value: Object.fromEntries([...document.querySelectorAll("[data-rs]")].map((i) => [i.dataset.rs, i.dataset.rs === "frozen_users" ? i.value : Number(i.value)])) } }), "Saved", reloadPage),
     saveMoney: () => act(el, () => api("/admin/settings/money", { method: "PUT", body: { value: collectMoney() } }), "Saved", reloadPage),
     giftSave: () => act(el, () => api(`/admin/money/gifts/${d.id}`, { method: "PUT", body: giftBody(d.id) }), "Gift saved", reloadPage),
     giftAdd: () => act(el, () => api("/admin/money/gifts", { method: "POST", body: giftBody("new") }), "Gift added", reloadPage),

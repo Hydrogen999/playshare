@@ -106,6 +106,10 @@ async def initialize_transaction(
         pack_id = f"gift:{base64.urlsafe_b64encode(uuid.UUID(gid).bytes).decode().rstrip('=')}:{qty}"
     tx_ref = f"flw_{uuid.uuid4().hex[:24]}"
     amount_cents = int(round(pack["amount_usd"] * 100))
+    from app.services.restrict import spend_problem
+    problem = spend_problem(db, user_id, amount_cents)
+    if problem:
+        return {"ok": False, "error": problem}
 
     purchase = Purchase(
         user_id=user_id,

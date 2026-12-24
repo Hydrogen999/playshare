@@ -44,6 +44,29 @@ def coin_alerts(ctx: AdminContext = Depends(require_perm("payouts.read")), db: S
     return [{"user_id": a.user_id, "username": n, "coins": a.amount, "reason": a.reason, "at": a.created_at.isoformat()} for a, n in rows]
 
 
+@router.get("/records/{username}")
+def records(username: str, ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    """One account's records, for a lawful police or court request. Needs a recent 2FA code."""
+    ctx.require_fresh()
+    from app.models.access_event import AccessEvent
+    from app.models.monetize import PayoutAccount, Withdrawal
+    from app.models.purchase import Purchase
+    from app.models.safety import UserReport
+    from app.models.user import User
+    u = db.query(User).filter(User.username == username.lstrip("@")).first()
+    if not u:
+        raise HTTPException(404, "No such user.")
+    def rows(model, column):
+        return [{c.name: str(getattr(r, c.name)) for c in model.__table__.columns}
+                for r in db.query(model).filter(column == u.id).all()]
+    print(f"[records] admin {ctx.user.id} exported records of {u.id}")
+    return {"account": {"id": u.id, "username": u.username, "email": u.email, "created_at": str(u.created_at),
+                        "profile_country": u.profile.country if u.profile else ""},
+            "connections": rows(AccessEvent, AccessEvent.user_id), "purchases": rows(Purchase, Purchase.user_id),
+            "payout_account": rows(PayoutAccount, PayoutAccount.user_id), "withdrawals": rows(Withdrawal, Withdrawal.user_id),
+            "reports_against": rows(UserReport, UserReport.reported_user_id)}
+
+
 @router.get("/gifts")
 def gifts(ctx: AdminContext = Depends(require_perm("settings.read")), db: Session = Depends(get_db)):
     return svc.catalog(db, include_inactive=True)

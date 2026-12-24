@@ -93,6 +93,9 @@ def buy(db: Session, user: User, gift_id: str, qty) -> dict:
 
 def send(db: Session, me: User, stream: LiveStream, gift_id: str, qty, now: datetime | None = None) -> dict:
     """Use gifts you own on a live stream. The commission is taken here, at the moment of gifting."""
+    from app.services.restrict import frozen
+    if frozen(me, db):
+        raise MoneyError(403, "Gifting on this account is paused. Contact support.")
     now = now or _now()
     try:
         qty = int(qty)
@@ -176,6 +179,12 @@ def set_account(db: Session, user: User, bank_name, account_name, account_number
 
 
 def withdraw(db: Session, user: User, amount_cents, now: datetime | None = None) -> dict:
+    from app.services.restrict import frozen
+    if frozen(user, db):
+        raise MoneyError(403, "Withdrawals on this account are paused. Contact support.")
+    cap = ops.get("restrictions", db)["max_withdraw_cents"]
+    if str(amount_cents).isdigit() and int(amount_cents) > cap:
+        raise MoneyError(400, f"The largest withdrawal is ${cap / 100:,.2f}.")
     now = now or _now()
     m = ops.get("money", db)
     a = db.get(PayoutAccount, user.id)

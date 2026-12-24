@@ -5,12 +5,14 @@ from app.models.coin_alert import CoinAlert
 from app.models.ops import Sanction
 from app.models.safety import UserReport
 from app.models.user import User
+from app.services import ops
 
-REPORTERS = 5      # different people in 24 hours, each with an account at least 7 days old
+# Reporters must be different people, each with an account at least 7 days old.
 
 
 def check(db, user_id):
     now = datetime.now(timezone.utc)
+    r = ops.get("restrictions", db)
     u = db.get(User, user_id) if user_id else None
     if u is None or u.role == "admin":
         return
@@ -20,9 +22,9 @@ def check(db, user_id):
          .distinct().count())
     recent = db.query(Sanction).filter(Sanction.user_id == user_id, Sanction.kind == "suspension",
                                        Sanction.created_at >= now - timedelta(days=7)).first()
-    if n < REPORTERS or recent:     # never re-suspend after an admin has already dealt with it
+    if n < r["report_reporters"] or recent:     # never re-suspend after an admin has already dealt with it
         return
     why = f"Auto hold: reported by {n} people in 24 hours"
-    db.add(Sanction(user_id=user_id, kind="suspension", reason=why, admin_id=None, expires_at=now + timedelta(days=1)))
+    db.add(Sanction(user_id=user_id, kind="suspension", reason=why, admin_id=None, expires_at=now + timedelta(hours=r["report_hold_hours"])))
     db.add(CoinAlert(user_id=user_id, amount=0, reason=why))
     db.commit()

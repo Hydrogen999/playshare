@@ -102,6 +102,9 @@ def start(db: Session, host: User, title: str, now: datetime | None = None) -> d
     now = now or _now()
     if not livekit_token.configured():
         raise StreamError(503, "Live video is not set up yet. The app owner needs to add the live video keys.")
+    from app.services.restrict import frozen
+    if frozen(host, db):
+        raise StreamError(403, "Live is paused on this account. Contact support.")
     e = eligibility(db, host)
     if not e["ok"]:
         raise StreamError(403, e["reason"])
@@ -164,11 +167,13 @@ def end(db: Session, host: User, stream_id: str, now: datetime | None = None) ->
 def live_now(db: Session, viewer: User) -> list[dict]:
     prune(db)
     out = []
-    for s in db.query(LiveStream).filter(LiveStream.ended_at.is_(None)).order_by(LiveStream.started_at.desc()).limit(50).all():
+    for s in db.query(LiveStream).filter(LiveStream.ended_at.is_(None)).order_by(LiveStream.started_at.desc()).limit(200).all():
         if s.host_id != viewer.id and is_blocked(db, s.host_id, viewer.id):
             continue
-        out.append(view(db, s))
-    return sorted(out, key=lambda x: -x["viewers"])
+        out.append((s.host_id, view(db, s)))
+    out.sort(key=lambda p: -p[1]["viewers"])
+    from app.services.access import local_first
+    return [v for _, v in local_first(db, viewer.id, out, lambda p: p[0])][:50]
 
 
 def get_active(db: Session, stream_id: str) -> LiveStream:

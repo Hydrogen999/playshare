@@ -7,8 +7,8 @@ let currentCurrency = "ngn";
 
 
 const USD_PLANS = [
-  { id: "monthly", label: "Premium Monthly", price_label: "$3.50 / month" },
-  { id: "yearly", label: "Premium Yearly", price_label: "$35.50 / year", savings: "Save $6.50" }
+  { id: "monthly", label: "Premium Monthly", price_label: "…" },
+  { id: "yearly", label: "Premium Yearly", price_label: "…" }
 ];
 
 function showMsg(text, type = "info") {
@@ -26,6 +26,11 @@ function showMsg(text, type = "info") {
 function renderPlans() {
   const grid = $("plansGrid");
   const plans = USD_PLANS;
+  api.premiumPrice().then((c) => USD_PLANS.forEach((p) => {
+    const el = grid.querySelector(`[data-plan="${p.id}"]`);
+    const text = `$${(c[p.id] / 100).toFixed(2)} / ${p.id === "yearly" ? "year" : "month"}`;
+    if (el) el.innerHTML = el.innerHTML.replace("…", text);
+  })).catch(() => showMsg("Could not load prices. Refresh the page.", "error"));
   
   grid.innerHTML = plans.map((p) => {
     const isYearly = p.id === "yearly";

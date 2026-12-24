@@ -213,9 +213,6 @@ async def initialize_subscription(
 
 
 async def verify_subscription(db: Session, reference: str) -> dict:
-    if not settings.PAYSTACK_SECRET_KEY:
-        return {"ok": False, "error": "Payments not configured"}
-
     sub = (
         db.query(PremiumSubscription)
         .filter(PremiumSubscription.reference == reference)
@@ -231,6 +228,31 @@ async def verify_subscription(db: Session, reference: str) -> dict:
             "already_active": True,
             "expires_at": exp.isoformat() if exp else None,
         }
+
+    if reference.startswith("psm_flw_"):
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                r = await client.get("https://api.flutterwave.com/v3/transactions/verify_by_reference",
+                                     params={"tx_ref": reference},
+                                     headers={"Authorization": f"Bearer {settings.FLW_SECRET_KEY}"})
+                tx = r.json().get("data") or {}
+            paid = (tx.get("status") == "successful" and tx.get("tx_ref") == reference
+                    and tx.get("currency") == sub.currency and float(tx.get("amount", 0)) * 100 >= sub.amount_kobo)
+        except Exception as e:
+            return {"ok": False, "error": f"Verify failed: {e}"}
+        if not paid:
+            return {"ok": False, "error": "Payment not confirmed yet."}
+        from app.models.coin_alert import CoinAlert
+        from app.services.restrict import country_cents
+        card = str((tx.get("card") or {}).get("country") or "").split()
+        need = country_cents(card[-1] if card else "", db) * (1 if sub.plan == "monthly" else 10)
+        if sub.amount_kobo < need:
+            if sub.status != "review":
+                sub.status = "review"
+                db.add(CoinAlert(user_id=sub.user_id, amount=0, reason=f"Premium paid below card-country price: {reference}"))
+                db.commit()
+            return {"ok": False, "error": "Your card's country has a different price. Support will refund this payment."}
+        return _activate(db, sub)
 
     headers = {"Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}"}
     try:
@@ -256,6 +278,10 @@ async def verify_subscription(db: Session, reference: str) -> dict:
     if problem:
         return {"ok": False, "error": problem}
 
+    return _activate(db, sub)
+
+
+def _activate(db, sub) -> dict:
     plan = get_plan(sub.plan)
     days = plan["days"] if plan else 30
     now = _utcnow()

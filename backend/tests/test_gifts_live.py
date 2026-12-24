@@ -73,6 +73,8 @@ def test_money_settings_validation():
 # ---------------------------------------------------------------- API
 @pytest.fixture()
 def env(monkeypatch):
+    monkeypatch.setitem(ops.DEFAULTS["money"], "coin_max_cents", 1_000_000)   # older tests buy big gifts with coins
+    monkeypatch.setitem(ops.DEFAULTS["restrictions"], "max_withdraw_cents", 10_000_000)
     monkeypatch.setattr(settings, "LIVEKIT_URL", "wss://example.livekit.cloud")
     monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "APIkey123")
     monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "secret-secret-secret-secret-123456")
@@ -162,7 +164,7 @@ def test_who_can_go_live(env):
     assert env["c"].get("/api/v1/streams/eligibility", headers=H(env, "newbie")).json()["ok"] is False
     assert env["c"].post("/api/v1/streams", json={}, headers=H(env, "newbie")).status_code == 403
     set_money(env, live_min_followers=3)
-    assert "followers" in env["c"].post("/api/v1/streams", json={}, headers=H(env, "star")).json()["detail"]
+    assert "followers" in env["c"].post("/api/v1/streams", json={}, headers=H(env, "newbie")).json()["detail"]
     set_money(env, live_min_followers=2)
     assert go_live(env).status_code == 200
 
@@ -314,8 +316,44 @@ def test_new_earnings_are_held(env):
 
 
 def test_coin_packs_follow_the_admin_settings(env):
-    assert [p["price_label"] for p in flutterwave.list_usd_packs()] == ["$3.99", "$7.99", "$17.99", "$39.99"]
+    assert [p["price_label"] for p in flutterwave.list_usd_packs()] == ["$2.50", "$6.00", "$15.00", "$40.00"]
     set_money(env, coin_packs=[{"coins": 1000, "cents": 499}, {"coins": 100, "cents": 99}])
     packs = flutterwave.list_usd_packs()
     assert [p["coins"] for p in packs] == [100, 1000] or [p["coins"] for p in packs] == [1000, 100]
     assert flutterwave.get_usd_pack(packs[0]["id"]) == packs[0]
+
+
+def test_coins_cannot_buy_gifts_above_the_limit(env, monkeypatch):
+    set_money(env, coin_max_cents=500)
+    assert buy(env, "Lion").status_code == 403
+
+
+def test_premium_price_cannot_be_lowered_by_profile_country(env):
+    from types import SimpleNamespace as N
+    from app.services.restrict import premium_cents
+    ng = N(profile=N(country="NG"))
+    with env["S"]() as db:
+        assert premium_cents(ng, "monthly", db, "NG") == 100
+        assert premium_cents(ng, "monthly", db, "US") == 500
+        assert premium_cents(ng, "yearly", db, "AE") == 3500
+
+
+@pytest.mark.parametrize("card,ok", [("NIGERIA NG", True), ("UNITED STATES US", False)])
+def test_flutterwave_premium_checks_the_card_country(env, monkeypatch, card, ok):
+    import asyncio
+    from app.models.premium import PremiumSubscription
+    from app.services import premium
+
+    class Fake:
+        def __init__(self, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def get(self, *a, **k):
+            tx = {"status": "successful", "tx_ref": "psm_flw_t", "currency": "USD", "amount": 1, "card": {"country": card}}
+            return type("R", (), {"json": lambda s: {"data": tx}})()
+
+    monkeypatch.setattr(premium.httpx, "AsyncClient", Fake)
+    with env["S"]() as db:
+        db.add(PremiumSubscription(user_id="u1", plan="monthly", reference="psm_flw_t", currency="USD", amount_kobo=100, status="pending"))
+        db.commit()
+        assert asyncio.run(premium.verify_subscription(db, "psm_flw_t"))["ok"] is ok
