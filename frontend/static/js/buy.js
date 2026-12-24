@@ -3,7 +3,7 @@ import { sfx, unlockAudio } from "./sounds.js";
 
 const $ = (id) => document.getElementById(id);
 
-let mode = "ngn";
+let mode = "usd";
 let ngnPacks = [];
 let usdPacks = [];
 let flwAvailable = false;

@@ -181,7 +181,7 @@ document.getElementById("claimPremBtn")?.addEventListener("click", async () => {
 // Handle Paystack callback
 async function checkCallback() {
   const params = new URLSearchParams(location.search);
-  const ref = params.get("reference") || params.get("trxref");
+  const ref = params.get("reference") || params.get("trxref") || params.get("tx_ref");
   if (!ref) return;
   showMsg("Verifying purchase…", "info");
   for (let i = 0; i < 5; i++) {

@@ -3,7 +3,7 @@ import { api } from "./api.js";
 const $ = (id) => document.getElementById(id);
 
 // Track which currency is selected
-let currentCurrency = "ngn"; 
+let currentCurrency = "usd"; 
 
 
 const USD_PLANS = [

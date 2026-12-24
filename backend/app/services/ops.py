@@ -46,7 +46,7 @@ DEFAULTS: dict[str, dict] = {
     "prices": {
         "verification_cents": 5000,
         "ad_day_cents": 300, "ad_week_cents": 1500, "ad_month_cents": 5000, "ad_6months_cents": 24000, "ad_year_cents": 42000,
-        "premium_monthly_kobo": 70000, "premium_yearly_kobo": 700000,
+        "battlepass_cents": 200,
         "daily_rewards": [20, 30, 40, 50, 60, 70, 200],
         "streak_restore_cost": 100,
     },
@@ -194,8 +194,7 @@ def validate(group: str, d: dict) -> dict:
         for k, lab in (("ad_day_cents", "1 day ad"), ("ad_week_cents", "1 week ad"), ("ad_month_cents", "1 month ad"),
                        ("ad_6months_cents", "6 month ad"), ("ad_year_cents", "1 year ad")):
             out[k] = _int(d, k, 100, 5_000_000, f"{lab} price (cents)")
-        out["premium_monthly_kobo"] = _int(d, "premium_monthly_kobo", 10_000, 100_000_000, "Premium monthly (kobo)")
-        out["premium_yearly_kobo"] = _int(d, "premium_yearly_kobo", 10_000, 1_000_000_000, "Premium yearly (kobo)")
+        out["battlepass_cents"] = _int({"battlepass_cents": 200, **d}, "battlepass_cents", 50, 100_000, "Battle Pass price (cents)")
         rw = d.get("daily_rewards")
         if not isinstance(rw, list) or len(rw) != 7:
             raise ValueError("Daily rewards need exactly 7 numbers (day 1 to day 7).")

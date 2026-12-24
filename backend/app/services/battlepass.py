@@ -17,8 +17,12 @@ from app.services.ledger import grant_tokens
 MAX_TIER = 20
 XP_PER_TIER = 250
 
-PASS_PRICE_KOBO = 250000
-CURRENCY = "NGN"
+CURRENCY = "USD"
+
+
+def price_cents() -> int:
+    from app.services import ops
+    return int(ops.get("prices").get("battlepass_cents", 200))
 
 REWARDS: list[tuple[dict, dict]] = [
     ({"type": "coins", "amount": 100}, {"type": "skin",  "id": "frame_bronze",  "name": "Bronze Ring"}),
@@ -305,9 +309,9 @@ def overview(db: Session, user_id: str) -> dict:
                 "progress_pct": max(0.0, min(1.0, progress_pct)),
             },
             "price": {
-                "amount_kobo": PASS_PRICE_KOBO,
+                "amount_kobo": price_cents(),   # US cents
                 "currency": CURRENCY,
-                "label": f"₦{PASS_PRICE_KOBO / 100:,.0f}",
+                "label": f"${price_cents() / 100:,.2f}",
             },
             "tiers": tiers,
         }
@@ -319,7 +323,7 @@ def overview(db: Session, user_id: str) -> dict:
 
 
 async def initialize_purchase(db: Session, user_id: str, user_email: str) -> dict:
-    if not settings.PAYSTACK_SECRET_KEY:
+    if not settings.FLW_SECRET_KEY:
         return {"ok": False, "error": "Payments not configured"}
 
     season = get_active_season(db)
@@ -329,62 +333,62 @@ async def initialize_purchase(db: Session, user_id: str, user_email: str) -> dic
     if has_premium(db, user_id, season.id):
         return {"ok": False, "error": "Already own the premium pass"}
 
+    cents = price_cents()
     reference = f"psb_{uuid.uuid4().hex[:24]}"
 
     row = BattlePassPurchase(
         user_id=user_id,
         season_id=season.id,
         reference=reference,
-        amount_kobo=PASS_PRICE_KOBO,
+        amount_kobo=cents,
         currency=CURRENCY,
         status="pending",
     )
     db.add(row)
     db.commit()
 
-    callback = settings.PAYSTACK_CALLBACK_URL.replace("/buy/callback", "/battlepass/callback")
-
     body = {
-        "email": user_email,
-        "amount": PASS_PRICE_KOBO,
+        "tx_ref": reference,
+        "amount": f"{cents / 100:.2f}",
         "currency": CURRENCY,
-        "reference": reference,
-        "callback_url": callback,
-        "metadata": {"user_id": user_id, "season_id": season.id, "type": "battlepass"},
+        "redirect_url": settings.FLW_CALLBACK_URL.replace("/buy/flw-callback", "/battlepass/callback"),
+        "customer": {"email": user_email},
+        "meta": {"user_id": user_id, "type": "battlepass"},
     }
     headers = {
-        "Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}",
+        "Authorization": f"Bearer {settings.FLW_SECRET_KEY}",
         "Content-Type": "application/json",
     }
 
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.post(
-                f"{settings.PAYSTACK_BASE_URL}/transaction/initialize",
+                f"{settings.FLW_BASE_URL}/payments",
                 json=body,
                 headers=headers,
             )
             data = r.json()
     except Exception as e:
-        return {"ok": False, "error": f"Paystack error: {e}"}
+        return {"ok": False, "error": f"Flutterwave error: {e}"}
 
-    if not data.get("status"):
+    if data.get("status") != "success":
         return {"ok": False, "error": data.get("message", "Init failed")}
 
     return {
         "ok": True,
         "reference": reference,
-        "authorization_url": data["data"]["authorization_url"],
+        "authorization_url": data["data"]["link"],
     }
 
 
 async def verify_purchase(db: Session, reference: str) -> dict:
-    if not settings.PAYSTACK_SECRET_KEY:
+    if not settings.FLW_SECRET_KEY:
         return {"ok": False, "error": "Payments not configured"}
 
     row = (
         db.query(BattlePassPurchase)
         .filter(BattlePassPurchase.reference == reference)
+        .with_for_update()
         .first()
     )
     if not row:
@@ -393,27 +397,27 @@ async def verify_purchase(db: Session, reference: str) -> dict:
     if row.status == "paid":
         return {"ok": True, "already_paid": True}
 
-    headers = {"Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}"}
+    headers = {"Authorization": f"Bearer {settings.FLW_SECRET_KEY}"}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.get(
-                f"{settings.PAYSTACK_BASE_URL}/transaction/verify/{reference}",
+                f"{settings.FLW_BASE_URL}/transactions/verify_by_reference?tx_ref={reference}",
                 headers=headers,
             )
             data = r.json()
     except Exception as e:
         return {"ok": False, "error": f"Verify failed: {e}"}
 
-    if not data.get("status"):
+    if data.get("status") != "success":
         return {"ok": False, "error": data.get("message", "Verify failed")}
 
     tx = data["data"]
-    if tx.get("status") != "success":
+    if tx.get("status") != "successful":
         row.status = "failed"
         db.commit()
         return {"ok": False, "error": f"Payment not successful: {tx.get('status')}"}
 
-    problem = check_payment(tx, expected_amount_minor=row.amount_kobo, expected_currency=row.currency, reference=reference)
+    problem = check_payment(tx, expected_amount_minor=row.amount_kobo, expected_currency=row.currency, reference=reference, amount_in_major_units=True)
     if problem:
         return {"ok": False, "error": problem}
 

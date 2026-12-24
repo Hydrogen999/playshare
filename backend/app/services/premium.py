@@ -17,15 +17,14 @@ PLANS = {
         "label": "Premium Monthly",
         "amount_kobo": 70000,
         "days": 30,
-        "price_label": "₦700 / month",
+        "price_label": "Price shown at checkout",
     },
     "yearly": {
         "id": "yearly",
         "label": "Premium Yearly",
         "amount_kobo": 700000,
         "days": 365,
-        "price_label": "₦7,000 / year",
-        "savings": "Save ₦1,400",
+        "price_label": "Price shown at checkout",
     },
 }
 
@@ -33,22 +32,8 @@ CURRENCY = "NGN"
 
 
 def _plans() -> dict:
-    """PLANS with the prices an admin set in Admin > Prices."""
-    try:
-        from app.services import ops
-        pr = ops.get("prices")
-        m, y = int(pr["premium_monthly_kobo"]), int(pr["premium_yearly_kobo"])
-    except Exception:
-        return PLANS
-    out = {k: dict(v) for k, v in PLANS.items()}
-    out["monthly"].update(amount_kobo=m, price_label=f"₦{m / 100:,.0f} / month")
-    out["yearly"].update(amount_kobo=y, price_label=f"₦{y / 100:,.0f} / year")
-    save = 12 * m - y
-    if save > 0:
-        out["yearly"]["savings"] = f"Save ₦{save / 100:,.0f}"
-    else:
-        out["yearly"].pop("savings", None)
-    return out
+    """Prices are regional and in US dollars: see restrict.premium_cents."""
+    return PLANS
 
 
 def list_plans() -> list[dict]:

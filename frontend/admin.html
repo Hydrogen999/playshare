@@ -579,12 +579,11 @@ function collectSettings(g) {
 async function viewPrices() {
   const p = (await api("/admin/settings")).prices; const v = p.value; const w = can("settings.write");
   const usd = (id, label, cents) => `<div><label for="${id}">${label}</label><input id="${id}" type="text" inputmode="decimal" value="${dollars(cents)}"></div>`;
-  const ngn = (id, label, kobo) => `<div><label for="${id}">${label}</label><input id="${id}" type="text" inputmode="decimal" value="${dollars(kobo)}"></div>`;
   return `<div class="card"><h3>💰 Prices and coins</h3><div class="muted">Changes apply right away to new payments. A person who is already on the payment page may need to start again. Needs a fresh 2FA code.</div>
     <div class="sec"><h3 style="font-size:15px">Verified badge</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${usd("p_ver", "Fee (US dollars)", v.verification_cents)}</div></div>
     <div class="sec"><h3 style="font-size:15px">Ad packages (US dollars)</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
       ${usd("p_ad_day", "1 day", v.ad_day_cents)}${usd("p_ad_week", "1 week", v.ad_week_cents)}${usd("p_ad_month", "1 month", v.ad_month_cents)}${usd("p_ad_6", "6 months", v.ad_6months_cents)}${usd("p_ad_year", "1 year", v.ad_year_cents)}</div></div>
-    <div class="sec"><h3 style="font-size:15px">Premium (Naira)</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${ngn("p_pm", "Monthly (₦)", v.premium_monthly_kobo)}${ngn("p_py", "Yearly (₦)", v.premium_yearly_kobo)}</div></div>
+    <div class="sec"><h3 style="font-size:15px">Battle Pass</h3><div class="grid">${usd("p_bp", "Price (US dollars)", v.battlepass_cents || 200)}</div></div>
     <div class="sec"><h3 style="font-size:15px">Coins</h3><div class="muted">Daily bonus for day 1 to day 7 of the streak (Premium members get double).</div>
       <div class="grid" style="grid-template-columns:repeat(7,minmax(60px,1fr));margin-top:6px">${v.daily_rewards.map((x, i) => `<div><label for="p_d${i}">Day ${i + 1}</label><input id="p_d${i}" type="text" inputmode="numeric" value="${x}"></div>`).join("")}</div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"><div><label for="p_restore">Cost to restore a broken streak (coins)</label><input id="p_restore" type="text" inputmode="numeric" value="${v.streak_restore_cost}"></div></div></div>
@@ -592,7 +591,7 @@ async function viewPrices() {
 }
 function collectPrices() {
   return { verification_cents: toCents("p_ver"), ad_day_cents: toCents("p_ad_day"), ad_week_cents: toCents("p_ad_week"), ad_month_cents: toCents("p_ad_month"),
-    ad_6months_cents: toCents("p_ad_6"), ad_year_cents: toCents("p_ad_year"), premium_monthly_kobo: toKobo("p_pm"), premium_yearly_kobo: toKobo("p_py"),
+    ad_6months_cents: toCents("p_ad_6"), ad_year_cents: toCents("p_ad_year"), battlepass_cents: toCents("p_bp"),
     daily_rewards: [0, 1, 2, 3, 4, 5, 6].map((i) => intv("p_d" + i)), streak_restore_cost: intv("p_restore") };
 }
 

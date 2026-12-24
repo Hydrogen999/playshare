@@ -15,7 +15,7 @@ def test_prices_validation():
     ok = dict(ops.DEFAULTS["prices"])
     assert ops.validate("prices", ok) == ok
     for bad in ({"verification_cents": 5}, {"daily_rewards": [1, 2, 3]}, {"daily_rewards": [1, 2, 3, 4, 5, 6, -1]},
-                {"streak_restore_cost": 10**6}, {"premium_monthly_kobo": "abc"}):
+                {"streak_restore_cost": 10**6}, {"battlepass_cents": "abc"}):
         with pytest.raises(ValueError):
             ops.validate("prices", {**ok, **bad})
 
