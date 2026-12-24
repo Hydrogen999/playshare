@@ -388,13 +388,17 @@ app.include_router(_battles.router)
 
 
 @app.get("/join/{kind}/{item_id}")
-def join_page(kind: str, item_id: str):
+def invite_page(kind: str, item_id: str):
+    import re
     from fastapi.responses import HTMLResponse
+    # only a plain id of a known kind may go into the page
+    ok = kind in ("live", "relay") and re.fullmatch(r"[A-Za-z0-9-]{1,36}", item_id)
+    button = f'<p><a href="zuno://join/{kind}/{item_id}" style="display:inline-block;padding:14px 26px;background:#7c3aed;color:#fff;border-radius:30px;text-decoration:none">Open in Zuno</a></p>' if ok else ""
     what = "a live" if kind == "live" else "a Sound Relay"    # nothing from the URL is put in the page
     return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta property="og:title" content="Join {what} on Zuno"><title>Join {what}</title>
 <body style="font-family:sans-serif;text-align:center;padding:40px"><h2>Your friend invited you to {what} on Zuno</h2>
-<p>Open the Zuno app and sign in to join. New here? <a href="/">Create your account</a>.</p>""")
+{button}<p>Sign in to the Zuno app to join. New here? <a href="/">Create your account</a>.</p>""")
 
 
 @app.get("/battlepass")

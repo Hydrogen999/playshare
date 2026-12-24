@@ -109,7 +109,10 @@ def battles(ctx: AdminContext = Depends(require_perm("settings.write")), db: Ses
     out = []
     for b in db.query(CountryBattle).filter(CountryBattle.winner_id == "").all():
         rows = db.query(BattleEntry, User.username).join(User, User.id == BattleEntry.user_id).filter(BattleEntry.battle_id == b.id)
-        out.append({"id": b.id, "title": b.title, "countries": f"{b.country_a} v {b.country_b}", "coins": b.coins,
+        rows = rows.all()
+        from app.services.battle_results import results
+        out.append({"id": b.id, "title": b.title, "game": b.game,
+                    "results": results(db, b, {e.user_id: n for e, n in rows}), "countries": f"{b.country_a} v {b.country_b}", "coins": b.coins,
                     "players": [{"id": e.user_id, "name": n, "country": e.country, "picked": e.picked} for e, n in rows]})
     return out
 
@@ -147,6 +150,10 @@ def battle_player(battle_id: str, action: str, user_id: str, ctx: AdminContext =
         raise HTTPException(409, "Not possible: the prize may already be paid.")
     if action == "pick":
         e.picked = True
+        from datetime import datetime, timezone
+        from app.models.battle import BattlePick
+        if not db.get(BattlePick, (battle_id, user_id)):
+            db.add(BattlePick(battle_id=battle_id, user_id=user_id, at=datetime.now(timezone.utc)))
         db.commit()
         _tell([user_id], b.title, "You were picked to play!")
     elif action == "winner" and e.picked:
