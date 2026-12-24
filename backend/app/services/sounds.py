@@ -213,6 +213,11 @@ def list_sounds(db: Session, user: User, tab: str, q: str = "", limit: int = 40)
         rows = _by_refs(db, user, [r for r, _c, _n in top], saved, public_only=True)
         if q:
             rows = [r for r in rows if q.casefold() in (r["title"] + " " + r["artist"]).casefold()]
+    elif tab == "community":       # every shared sound, newest first, so new ones can be found
+        sq = db.query(Sound).filter(Sound.visibility == "public", Sound.status == "ok")
+        if q:
+            sq = sq.filter(Sound.title.ilike(_like(q), escape="\\"))
+        rows = sounds_from(sq.order_by(Sound.created_at.desc()))
     else:
         raise ReelError(422, "Unknown tab.")
     return rows[:limit]

@@ -41,6 +41,19 @@ async def create_sound(request: Request, title: str = Form(...), share: bool = F
     return await asyncio.to_thread(_run, svc.create, db, me, title, data, file.filename or "", share=share, rights=rights, source=source)
 
 
+@router.post("/sounds/{sound_id}/share")
+def share_sound(sound_id: str, data: dict, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    s = db.get(svc.Sound, sound_id)
+    if not s or s.owner_id != me.id or s.status != "ok":
+        raise HTTPException(404, "Sound not found.")
+    share = data.get("share") is True
+    if share and data.get("rights") is not True:
+        raise HTTPException(400, "Confirm that you made this sound or have permission to share it.")
+    s.visibility = "public" if share else "private"
+    db.commit()
+    return {"visibility": s.visibility}
+
+
 @router.delete("/sounds/{sound_id}")
 def delete_sound(sound_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _run(svc.delete, db, me, sound_id)

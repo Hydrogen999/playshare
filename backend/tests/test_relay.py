@@ -1,0 +1,34 @@
+from types import SimpleNamespace as N
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+import app.main  # noqa: F401
+from app.database import Base
+from app.models.user import User
+from app.routers import relays
+
+
+def test_ten_parts_one_each(monkeypatch):
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(relays, "probe_bytes", lambda d: None)
+    monkeypatch.setattr(relays, "save_media", lambda *a, **k: "/m/x")
+    monkeypatch.setattr(relays.sounds, "resolve", lambda *a: {"media_url": "/m/s"})
+    clip = lambda: N(file=N(read=lambda n: b"v"), filename="a.mp4")
+    with Session(engine) as db:
+        for i in range(11):
+            db.add(User(id=f"u{i}", username=f"u{i}", email=f"u{i}@x.test", password_hash="x"))
+        db.commit()
+        me = lambda i: db.get(User, f"u{i}")
+        relays.add_part(clip(), "", "sound:1", me(0), db)
+        rid = relays.relays(me(0), db)[0]["id"]
+        for i in range(1, 10):
+            relays.add_part(clip(), rid, "", me(i), db)
+        for who in (10, 3):
+            with pytest.raises(HTTPException):
+                relays.add_part(clip(), rid, "", me(who), db)
+        out = relays.relays(me(0), db)[0]
+        assert out["full"] and [p["name"] for p in out["parts"]] == [f"u{i}" for i in range(10)]

@@ -381,6 +381,10 @@ def identity_page():
     return _serve("identity.html")
 
 
+from app.routers import relays as _relays  # noqa: E402
+app.include_router(_relays.router)
+
+
 @app.get("/battlepass")
 def battlepass_page():
     return _serve("battlepass.html")

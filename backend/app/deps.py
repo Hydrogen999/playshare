@@ -53,3 +53,4 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
         raise HTTPException(status_code=403, detail="Admin only")
     return user
 from app.models import identity as _identity  # noqa: E402,F401  (table must exist at startup)
+from app.models import relay as _relay  # noqa: E402,F401  (table must exist at startup)
