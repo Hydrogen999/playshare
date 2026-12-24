@@ -27,7 +27,7 @@ DEFAULTS: dict[str, dict] = {
     "restrictions": {
         "premium_africa_cents": 100, "premium_asia_cents": 350, "premium_other_cents": 500,   # monthly; yearly = 10x
         "daily_spend_cents": 10000, "new_account_spend_cents": 2000, "max_withdraw_cents": 50000,
-        "report_reporters": 5, "report_hold_hours": 24, "frozen_users": "",
+        "auto_payout_max_cents": 1, "report_reporters": 5, "report_hold_hours": 24, "frozen_users": "",
     },
     "money": {
         "commission_pct": 40,                  # Zuno keeps this % of every gift's value; the creator gets the rest

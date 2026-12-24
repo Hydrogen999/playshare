@@ -49,4 +49,7 @@ async def save_account(data: AccountIn, request: Request, me: User = Depends(get
 @router.post("/withdraw", dependencies=[Depends(ops_service.feature_on("cashout"))])
 async def withdraw(data: WithdrawIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     guard(request, "withdraw", 10, 3600, me.id)
-    return await _run(svc.withdraw, db, me, data.amount_cents)
+    out = await _run(svc.withdraw, db, me, data.amount_cents)
+    from app.services import payouts
+    await _run(payouts.auto, db, me.id)
+    return out

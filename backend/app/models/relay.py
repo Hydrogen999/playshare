@@ -17,3 +17,9 @@ class RelayClip(Base):
     media_url: Mapped[str] = mapped_column(String(120))
     sound_url: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class RelayReport(Base):
+    __tablename__ = "relay_reports"
+    part_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)     # one report per person

@@ -77,6 +77,25 @@ def identities(ctx: AdminContext = Depends(require_perm("settings.write")), db: 
              "match": bool(i.phone_country) and i.phone_country == i.ip_country} for i, u in rows]
 
 
+@router.get("/relay-reports")
+def relay_reports(ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    from app.models.relay import RelayClip, RelayReport
+    from app.models.user import User
+    rows = (db.query(RelayClip, User.username, func.count(RelayReport.user_id)).join(RelayReport, RelayReport.part_id == RelayClip.id)
+            .join(User, User.id == RelayClip.user_id).group_by(RelayClip.id, User.username).limit(200).all())
+    return [{"id": c.id, "username": n, "url": c.media_url, "reports": k} for c, n, k in rows]
+
+
+@router.post("/relay-reports/{part_id}/{action}")
+def review_relay(part_id: str, action: str, ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    from app.models.relay import RelayClip, RelayReport
+    db.query(RelayReport).filter(RelayReport.part_id == part_id).delete()
+    if action == "delete":
+        db.query(RelayClip).filter(RelayClip.id == part_id).delete()
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/gifts")
 def gifts(ctx: AdminContext = Depends(require_perm("settings.read")), db: Session = Depends(get_db)):
     return svc.catalog(db, include_inactive=True)

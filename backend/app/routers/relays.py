@@ -3,12 +3,14 @@ import uuid
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models.relay import RelayClip
+from app.models.coin_alert import CoinAlert
+from app.models.relay import RelayClip, RelayReport
 from app.models.user import User
 from app.services import monetize, sounds
 from app.services.media import save_media
@@ -16,6 +18,12 @@ from app.services.video_probe import probe_bytes
 
 router = APIRouter(prefix="/api/v1/relays", tags=["relays"])
 MAX_PARTS, MAX_BYTES = 10, 25 * 1024 * 1024
+HIDE_AT = 3      # this many people reporting hides a part until an admin looks
+
+
+def hidden_ids(db):
+    q = db.query(RelayReport.part_id).group_by(RelayReport.part_id).having(func.count() >= HIDE_AT)
+    return {i for (i,) in q.all()}
 
 
 @router.get("")
@@ -25,10 +33,16 @@ def relays(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = (db.query(RelayClip, User.username).join(User, User.id == RelayClip.user_id)
             .filter(RelayClip.relay_id.in_(ids), User.is_banned.is_(False)).order_by(RelayClip.position).all())
     out = {i: [] for i in ids}
+    hidden = hidden_ids(db)
+    mine = {i for (i,) in db.query(RelayReport.part_id).filter(RelayReport.user_id == me.id)}
     for c, name in rows:
+        if c.id in hidden or c.id in mine:
+            continue
         out[c.relay_id].append({"id": c.id, "name": name, "media_url": c.media_url, "sound_url": c.sound_url,
                                 "mine": c.user_id == me.id})
-    return [{"id": i, "parts": p, "full": len(p) >= MAX_PARTS, "joined": any(x["mine"] for x in p)} for i, p in out.items() if p]
+    counts = dict(db.query(RelayClip.relay_id, func.count()).filter(RelayClip.relay_id.in_(ids)).group_by(RelayClip.relay_id).all())
+    joined = {i for (i,) in db.query(RelayClip.relay_id).filter(RelayClip.user_id == me.id)}
+    return [{"id": i, "parts": p, "full": counts[i] >= MAX_PARTS, "joined": i in joined} for i, p in out.items() if p]
 
 
 @router.post("")
@@ -73,10 +87,24 @@ def delete_part(part_id: str, me: User = Depends(get_current_user), db: Session 
     return {"ok": True}
 
 
+@router.post("/parts/{part_id}/report")
+def report_part(part_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = db.get(RelayClip, part_id)
+    if not c or c.user_id == me.id:
+        raise HTTPException(404, "Not found.")
+    if not db.get(RelayReport, (part_id, me.id)):
+        db.add(RelayReport(part_id=part_id, user_id=me.id))
+        db.flush()
+        if db.query(RelayReport).filter(RelayReport.part_id == part_id).count() == HIDE_AT:
+            db.add(CoinAlert(user_id=c.user_id, amount=0, reason="Sound Relay part hidden after reports"))
+        db.commit()
+    return {"ok": True}
+
+
 @router.post("/parts/{part_id}/gift")
 def gift_part(part_id: str, data: dict, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     c = db.get(RelayClip, part_id)
-    if not c:
+    if not c or part_id in hidden_ids(db):
         raise HTTPException(404, "Not found.")
     target = SimpleNamespace(id=c.relay_id, host_id=c.user_id, ended_at=None, gifts_cents=0, creator_cents=0)
     try:

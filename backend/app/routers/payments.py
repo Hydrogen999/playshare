@@ -158,6 +158,12 @@ async def flw_webhook(request: Request, db: Session = Depends(get_db)):
     except Exception:
         return {"ok": True}
 
+    if event.get("event") == "transfer.completed":
+        from starlette.concurrency import run_in_threadpool
+        from app.services import payouts
+        await run_in_threadpool(payouts.sync, db)     # asks Flutterwave; the webhook body is not trusted
+        return {"ok": True}
+
     # Flutterwave sends events like "charge.completed"
     if event.get("event") == "charge.completed" or event.get("status") == "successful":
         data = event.get("data", {})

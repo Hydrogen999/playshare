@@ -32,3 +32,20 @@ def test_ten_parts_one_each(monkeypatch):
                 relays.add_part(clip(), rid, "", me(who), db)
         out = relays.relays(me(0), db)[0]
         assert out["full"] and [p["name"] for p in out["parts"]] == [f"u{i}" for i in range(10)]
+
+
+def test_three_reports_hide_a_part():
+    from app.models.relay import RelayClip
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        for i in range(5):
+            db.add(User(id=f"u{i}", username=f"u{i}", email=f"u{i}@x.test", password_hash="x"))
+        db.add(RelayClip(id="p", relay_id="p", user_id="u0", position=0, media_url="/m", sound_url="/s"))
+        db.commit()
+        me = lambda i: db.get(User, f"u{i}")
+        for i in (1, 1, 2):
+            relays.report_part("p", me(i), db)
+        assert relays.relays(me(4), db)
+        relays.report_part("p", me(3), db)
+        assert relays.relays(me(4), db) == []

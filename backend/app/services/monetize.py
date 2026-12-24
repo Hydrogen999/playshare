@@ -239,6 +239,10 @@ def decide(db: Session, admin: User, wid: str, action: str, reference: str = "",
     if w is None:
         raise MoneyError(404, "That withdrawal does not exist.")
     ref = (reference or "").strip()[:120]
+    from app.models.payout_transfer import PayoutTransfer
+    t = db.get(PayoutTransfer, wid)
+    if t and t.status != "done" and admin.id != "auto" and action != "approve" and not ref.startswith("CHECKED"):
+        raise MoneyError(409, "An automatic transfer is in progress. Check Flutterwave first, then start your note with CHECKED.")
     if action == "approve" and w.status == "pending":
         w.status = "approved"
     elif action == "paid" and w.status in ("pending", "approved"):
