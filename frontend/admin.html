@@ -651,7 +651,9 @@ async function viewMoney() {
   const people = `<div class="card" style="margin-bottom:18px"><h3>People (${ids.length})</h3><div style="overflow:auto;max-height:420px"><table><thead><tr><th>User</th><th>Real name</th><th>Email</th><th>Phone</th><th>Phone / internet country</th></tr></thead><tbody>${ids.map((x) => `<tr><td>@${esc(x.username)}</td><td>${esc(x.name)}</td><td>${esc(x.email)}</td><td>${esc(x.phone)}</td><td>${x.match ? "✅" : "⚠️"} ${esc(x.phone_country || "?")} / ${esc(x.ip_country || "?")}</td></tr>`).join("")}</tbody></table></div></div>`;
   const rr = can("settings.write") ? await api("/admin/money/relay-reports") : [];
   const relays = `<div class="card" style="margin-bottom:18px"><h3>Reported relay videos</h3><table><tbody>${rr.map((x) => `<tr><td>@${esc(x.username)}</td><td>${x.reports} reports</td><td><a href="${esc(x.url)}" target="_blank" rel="noopener">Watch</a></td><td><button class="btn sm" data-op="relayKeep" data-id="${esc(x.id)}">Keep</button> <button class="btn danger sm" data-op="relayDelete" data-id="${esc(x.id)}">Delete</button></td></tr>`).join("") || '<tr><td class="empty">Nothing reported.</td></tr>'}</tbody></table></div>`;
-  return relays + people + rec + alerts + rules + cards + settings + catalog + withdrawals;
+  const cb = can("settings.write") ? await api("/admin/money/battles") : [];
+  const battles = `<div class="card" style="margin-bottom:18px"><h3>Country battles</h3>${[["title", "Title"], ["game", "Game (chess)"], ["a", "Country 1 (NG)"], ["b", "Country 2 (US)"], ["coins", "Prize coins"], ["gift", "Prize gift name (optional)"]].map(([k, l]) => `<input data-cb="${k}" type="text" placeholder="${l}">`).join("")}<button class="btn" data-op="battleNew">Create and notify</button>${cb.map((b) => `<h4>${esc(b.title)} (${esc(b.countries)}, ${num(b.coins)} coins)</h4>${b.players.map((p) => `<div>@${esc(p.name)} (${esc(p.country)}) <button class="btn sm" data-op="battleAct" data-id="${esc(b.id)}/${p.picked ? "winner" : "pick"}/${esc(p.id)}">${p.picked ? "Name winner and pay" : "Pick to play"}</button></div>`).join("") || "<p>Nobody has registered yet.</p>"}`).join("")}</div>`;
+  return battles + relays + people + rec + alerts + rules + cards + settings + catalog + withdrawals;
 }
 function collectMoney() {
   const packs = [];
@@ -827,6 +829,8 @@ document.addEventListener("click", (ev) => {
       link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
       link.download = `records-${name}.json`; link.click();
     }, "Downloaded"),
+    battleNew: () => act(el, () => api("/admin/money/battles", { method: "POST", body: Object.fromEntries([...document.querySelectorAll("[data-cb]")].map((i) => [i.dataset.cb, i.value])) }), "Created", reloadPage),
+    battleAct: () => act(el, () => api(`/admin/money/battles/${el.dataset.id}`, { method: "POST" }), "Done", reloadPage),
     relayKeep: () => act(el, () => api(`/admin/money/relay-reports/${el.dataset.id}/keep`, { method: "POST" }), "Kept", reloadPage),
     relayDelete: () => act(el, () => api(`/admin/money/relay-reports/${el.dataset.id}/delete`, { method: "POST" }), "Deleted", reloadPage),
     saveRules: () => act(el, () => api("/admin/settings/restrictions", { method: "PUT", body: { value: Object.fromEntries([...document.querySelectorAll("[data-rs]")].map((i) => [i.dataset.rs, i.dataset.rs === "frozen_users" ? i.value : Number(i.value)])) } }), "Saved", reloadPage),

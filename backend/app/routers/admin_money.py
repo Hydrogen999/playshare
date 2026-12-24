@@ -96,6 +96,76 @@ def review_relay(part_id: str, action: str, ctx: AdminContext = Depends(require_
     return {"ok": True}
 
 
+def _tell(ids, title, body):
+    import threading
+    from app.services.push import send_push
+    threading.Thread(target=send_push, args=(ids, title, body, {"type": "announcement"}, "announcement"), daemon=True).start()
+
+
+@router.get("/battles")
+def battles(ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    from app.models.battle import BattleEntry, CountryBattle
+    from app.models.user import User
+    out = []
+    for b in db.query(CountryBattle).filter(CountryBattle.winner_id == "").all():
+        rows = db.query(BattleEntry, User.username).join(User, User.id == BattleEntry.user_id).filter(BattleEntry.battle_id == b.id)
+        out.append({"id": b.id, "title": b.title, "countries": f"{b.country_a} v {b.country_b}", "coins": b.coins,
+                    "players": [{"id": e.user_id, "name": n, "country": e.country, "picked": e.picked} for e, n in rows]})
+    return out
+
+
+@router.post("/battles")
+def create_battle(data: dict, ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    ctx.require_fresh()
+    from app.models.battle import CountryBattle
+    from app.models.monetize import Gift
+    from app.models.user import User
+    from app.services.access import countries
+    a, b = str(data.get("a", "")).upper().strip(), str(data.get("b", "")).upper().strip()
+    coins, gift = str(data.get("coins", "")), str(data.get("gift", "")).strip()
+    g = db.query(Gift).filter(Gift.name.ilike(gift)).first() if gift else None
+    if len(a) != 2 or len(b) != 2 or a == b or not coins.isdigit() or not 0 < int(coins) <= 100_000 or (gift and not g):
+        raise HTTPException(400, "Use two country codes (NG, US), 1 to 100000 coins and an existing gift name or none.")
+    title, game = str(data.get("title", ""))[:80] or f"{a} v {b}", str(data.get("game", ""))[:30] or "chess"
+    db.add(CountryBattle(title=title, game=game, country_a=a, country_b=b, coins=int(coins), gift_id=g.id if g else ""))
+    db.commit()
+    ids = [i for (i,) in db.query(User.id).all()]
+    _tell([i for i, c in countries(db, ids).items() if c in (a, b)], title, f"{game}: register now and win {coins} coins")
+    return {"ok": True}
+
+
+@router.post("/battles/{battle_id}/{action}/{user_id}")
+def battle_player(battle_id: str, action: str, user_id: str, ctx: AdminContext = Depends(require_perm("settings.write")),
+                  db: Session = Depends(get_db)):
+    ctx.require_fresh()
+    from app.models.battle import BattleEntry, CountryBattle
+    from app.models.monetize import Gift, GiftLot
+    from app.services.ledger import grant_tokens
+    b = db.query(CountryBattle).filter(CountryBattle.id == battle_id).with_for_update().first()
+    e = db.get(BattleEntry, (battle_id, user_id))
+    if not b or not e or b.winner_id:
+        raise HTTPException(409, "Not possible: the prize may already be paid.")
+    if action == "pick":
+        e.picked = True
+        db.commit()
+        _tell([user_id], b.title, "You were picked to play!")
+    elif action == "winner" and e.picked:
+        b.winner_id = user_id
+        grant_tokens(db, user_id, b.coins, reason="country_battle", idempotency_key=f"battle:{b.id}")
+        g = db.get(Gift, b.gift_id) if b.gift_id else None
+        if g:
+            lot = db.query(GiftLot).filter_by(user_id=user_id, gift_id=g.id, unit_cents=0).first()
+            if not lot:
+                lot = GiftLot(user_id=user_id, gift_id=g.id, unit_cents=0, quantity=0)
+                db.add(lot)
+            lot.quantity += 1
+        db.commit()
+        _tell([user_id], b.title, f"You won {b.coins} coins!")
+    else:
+        raise HTTPException(400, "Pick the player before naming them the winner.")
+    return {"ok": True}
+
+
 @router.get("/gifts")
 def gifts(ctx: AdminContext = Depends(require_perm("settings.read")), db: Session = Depends(get_db)):
     return svc.catalog(db, include_inactive=True)

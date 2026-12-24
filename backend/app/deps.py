@@ -55,3 +55,4 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 from app.models import identity as _identity  # noqa: E402,F401  (table must exist at startup)
 from app.models import relay as _relay  # noqa: E402,F401  (table must exist at startup)
 from app.models import payout_transfer as _pt  # noqa: E402,F401  (table must exist at startup)
+from app.models import battle as _battle  # noqa: E402,F401  (table must exist at startup)
