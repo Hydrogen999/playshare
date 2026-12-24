@@ -91,7 +91,7 @@ def buy(db: Session, user: User, gift_id: str, qty) -> dict:
     return {"coins_spent": coins, "balance": get_balance(db, user.id), "inventory": inventory(db, user)}
 
 
-def send(db: Session, me: User, stream: LiveStream, gift_id: str, qty, now: datetime | None = None) -> dict:
+def send(db: Session, me: User, stream: LiveStream, gift_id: str, qty, now: datetime | None = None, receiver_id: str | None = None) -> dict:
     """Use gifts you own on a live stream. The commission is taken here, at the moment of gifting."""
     from app.services.restrict import frozen
     if frozen(me, db):
@@ -105,7 +105,11 @@ def send(db: Session, me: User, stream: LiveStream, gift_id: str, qty, now: date
         raise MoneyError(422, f"You can send 1 to {rules.MAX_GIFT_QTY} at a time.")
     if stream.ended_at is not None:
         raise MoneyError(410, "This live has ended.")
-    if stream.host_id == me.id:
+    from app.services.stage import on_stage
+    receiver = receiver_id or stream.host_id
+    if not on_stage(stream, receiver):
+        raise MoneyError(409, "That person is no longer on the live.")
+    if receiver == me.id:
         raise MoneyError(400, "You cannot send a gift to yourself.")
     g = db.get(Gift, gift_id)
     if g is None:
@@ -125,16 +129,16 @@ def send(db: Session, me: User, stream: LiveStream, gift_id: str, qty, now: date
     m = ops.get("money", db)
     pct = m["commission_pct"]
     creator, platform = rules.split(value, pct)
-    send_row = GiftSend(sender_id=me.id, receiver_id=stream.host_id, stream_id=stream.id, gift_id=g.id, gift_name=g.name, emoji=g.emoji,
+    send_row = GiftSend(sender_id=me.id, receiver_id=receiver, stream_id=stream.id, gift_id=g.id, gift_name=g.name, emoji=g.emoji,
                         quantity=qty, value_cents=value, commission_pct=pct, creator_cents=creator, platform_cents=platform, created_at=now)
     db.add(send_row)
     db.flush()
-    db.add(EarningsEntry(user_id=stream.host_id, kind="gift", amount_cents=creator, available_at=rules.available_at(now, m["hold_days"]),
+    db.add(EarningsEntry(user_id=receiver, kind="gift", amount_cents=creator, available_at=rules.available_at(now, m["hold_days"]),
                          ref_id=send_row.id, note=f"{qty} x {g.name} on live"))
     stream.gifts_cents += value
     stream.creator_cents += creator
     db.commit()
-    return {"sender_id": me.id, "sender_username": me.username, "gift_id": g.id, "name": g.name, "emoji": g.emoji, "tier": g.tier,
+    return {"sender_id": me.id, "sender_username": me.username, "receiver_id": receiver, "gift_id": g.id, "name": g.name, "emoji": g.emoji, "tier": g.tier,
             "quantity": qty, "value_cents": value, "stream_total_cents": stream.gifts_cents}
 
 

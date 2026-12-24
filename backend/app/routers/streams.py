@@ -26,6 +26,7 @@ class ChatIn(BaseModel):
 
 
 class GiftIn(BaseModel):
+    receiver_id: str | None = None
     gift_id: str
     quantity: int = 1
 
@@ -104,6 +105,23 @@ async def chat(stream_id: str, data: ChatIn, request: Request, me: User = Depend
 async def gift(stream_id: str, data: GiftIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     guard(request, "livegift", 120, 60, me.id)
     s = await _run(svc.get_active, db, stream_id)
-    out = await _run(monetize.send, db, me, s, data.gift_id, data.quantity)
+    out = await _run(monetize.send, db, me, s, data.gift_id, data.quantity, receiver_id=data.receiver_id)
     await _room(stream_id, s.host_id, {"type": "stream:gift", **out})
     return {"ok": True, "inventory": await _run(monetize.inventory, db, me)}
+
+
+@router.get("/{stream_id}/stage")
+async def stage_state(stream_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services import stage
+    return stage.state(db, me, await _run(svc.get_active, db, stream_id))
+
+
+@router.post("/{stream_id}/stage")
+def stage_action(stream_id: str, data: dict, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services import stage
+    try:
+        s = svc.get_active(db, stream_id)
+        stage.act(db, me, s, data.get("action"), data.get("user_id"), int(data.get("minutes") or 5), bool(data.get("teams")))
+    except Exception as e:
+        raise HTTPException(400, str(e) if isinstance(e, ValueError) else "Could not update the stage. Try again.")
+    return stage.state(db, me, s)
