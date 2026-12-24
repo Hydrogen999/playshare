@@ -1,3 +1,4 @@
+from fastapi import Request
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -81,3 +82,13 @@ def delete_profile_photo(user: User = Depends(get_current_user), db: Session = D
     db.commit()
     db.refresh(user)
     return _me_payload(user, db)
+
+
+@router.post("/identity")
+def save_identity(data: dict, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services import identity
+    try:
+        identity.save(db, me, data.get("real_name"), data.get("phone"), request)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}

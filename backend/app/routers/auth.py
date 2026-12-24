@@ -1,3 +1,4 @@
+from app.services import identity
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import or_
@@ -81,6 +82,11 @@ def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
         password_hash=hash_password(data.password),
     )
     user.profile = Profile()
+    if data.real_name or data.phone:          # check before the account exists
+        try:
+            identity.clean(db, data.real_name, data.phone)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -89,6 +95,9 @@ def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
         row = get_safety(db, user.id)
         row.birth_month, row.birth_day, row.birth_year = birth.month, birth.day, birth.year
         db.commit()
+
+    if data.real_name or data.phone:
+        identity.save(db, user, data.real_name, data.phone, request)
 
     if data.ref_code:
         try:

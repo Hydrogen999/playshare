@@ -62,6 +62,8 @@ registerForm.addEventListener("submit", async (e) => {
     const { access_token } = await api.register({
       email: fd.get("email"),
       username: fd.get("username"),
+      real_name: fd.get("real_name"),
+      phone: fd.get("phone"),
       password: fd.get("password"),
       ref_code: (fd.get("ref_code") || "").toString().trim() || null,
       date_of_birth: (fd.get("date_of_birth") || "").toString() || null,

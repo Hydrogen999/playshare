@@ -52,3 +52,4 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
     return user
+from app.models import identity as _identity  # noqa: E402,F401  (table must exist at startup)

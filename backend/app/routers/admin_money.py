@@ -67,6 +67,16 @@ def records(username: str, ctx: AdminContext = Depends(require_perm("settings.wr
             "reports_against": rows(UserReport, UserReport.reported_user_id)}
 
 
+@router.get("/identities")
+def identities(ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    from app.models.identity import Identity
+    from app.models.user import User
+    rows = db.query(Identity, User).join(User, User.id == Identity.user_id).order_by(Identity.created_at.desc()).limit(500)
+    return [{"username": u.username, "email": u.email, "name": i.real_name, "phone": i.phone,
+             "phone_country": i.phone_country, "ip_country": i.ip_country,
+             "match": bool(i.phone_country) and i.phone_country == i.ip_country} for i, u in rows]
+
+
 @router.get("/gifts")
 def gifts(ctx: AdminContext = Depends(require_perm("settings.read")), db: Session = Depends(get_db)):
     return svc.catalog(db, include_inactive=True)

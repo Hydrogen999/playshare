@@ -188,6 +188,11 @@ def withdraw(db: Session, user: User, amount_cents, now: datetime | None = None)
     now = now or _now()
     m = ops.get("money", db)
     a = db.get(PayoutAccount, user.id)
+    if a is not None:
+        from app.services.identity import payout_problem
+        problem = payout_problem(db, user.id, a.account_name)
+        if problem:
+            raise MoneyError(403, problem)
     if a is None:
         raise MoneyError(409, "Add your bank account first.")
     try:

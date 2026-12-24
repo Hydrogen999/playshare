@@ -73,6 +73,7 @@ def test_money_settings_validation():
 # ---------------------------------------------------------------- API
 @pytest.fixture()
 def env(monkeypatch):
+    monkeypatch.setattr("app.services.identity.payout_problem", lambda *a: None)   # covered in test_identity.py
     monkeypatch.setitem(ops.DEFAULTS["money"], "coin_max_cents", 1_000_000)   # older tests buy big gifts with coins
     monkeypatch.setitem(ops.DEFAULTS["restrictions"], "max_withdraw_cents", 10_000_000)
     monkeypatch.setattr(settings, "LIVEKIT_URL", "wss://example.livekit.cloud")

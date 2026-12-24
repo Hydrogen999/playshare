@@ -376,6 +376,11 @@ def achievements_page():
     return _serve("achievements.html")
 
 
+@app.get("/identity")
+def identity_page():
+    return _serve("identity.html")
+
+
 @app.get("/battlepass")
 def battlepass_page():
     return _serve("battlepass.html")

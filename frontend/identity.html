@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your details</title>
+<body style="font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px"><h2>Your details</h2><p>Needed before you can withdraw. Log in first.</p>
+<input id="n" placeholder="Real first and last name" style="width:100%;padding:12px;margin:6px 0"><input id="p" placeholder="+2348012345678" style="width:100%;padding:12px;margin:6px 0">
+<button id="b" style="padding:12px 20px">Save</button><p id="m"></p>
+<script>
+document.getElementById("b").onclick = async () => {
+  const r = await fetch("/api/v1/me/identity", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("ps_token") },
+    body: JSON.stringify({ real_name: document.getElementById("n").value, phone: document.getElementById("p").value }) });
+  const d = await r.json().catch(() => ({}));
+  document.getElementById("m").textContent = r.ok ? "Saved." : (typeof d.detail === "string" ? d.detail : "Could not save.");
+};
+</script>
