@@ -59,3 +59,22 @@ def test_results_come_from_games_played_after_picking():
         db.commit()
         out = results(db, N(id="x", game="word battle"), {"a": "ada", "b": "bo"})
         assert out == ["@ada v @bo: @ada won"]
+
+
+def test_watching_a_chess_battle(monkeypatch):
+    from app.models.battle import BattleEntry, CountryBattle
+    from app.models.match import Match
+    monkeypatch.setattr(battles, "countries", lambda db, ids: {"a": "NG", "b": "GH", "c": "US"})
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        for u in "abc":
+            db.add(User(id=u, username=u, email=f"{u}@x.test", password_hash="x"))
+        db.add(CountryBattle(id="x", title="t", game="chess", country_a="NG", country_b="GH", coins=1))
+        for u in "ab":
+            db.add(BattleEntry(battle_id="x", user_id=u, country="NG", picked=True))
+        db.add(Match(room_id="r", game_slug="chess", status="playing", player_a="a", player_b="b", state_json='{"fen": "8/8/8/8/8/8/8/8 w", "moves": []}'))
+        db.commit()
+        assert battles.watch("x", db.get(User, "a"), db)["games"][0]["fen"].startswith("8/")
+        with pytest.raises(HTTPException):
+            battles.watch("x", db.get(User, "c"), db)

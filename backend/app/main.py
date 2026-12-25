@@ -385,6 +385,13 @@ from app.routers import relays as _relays  # noqa: E402
 app.include_router(_relays.router)
 from app.routers import battles as _battles  # noqa: E402
 app.include_router(_battles.router)
+from app.routers import support as _support  # noqa: E402
+app.include_router(_support.router)
+
+
+@app.get("/support")
+def support_page():
+    return _serve("support.html")
 
 
 @app.get("/join/{kind}/{item_id}")

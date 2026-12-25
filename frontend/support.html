@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zuno Help and Support</title>
+<style>body{font-family:sans-serif;max-width:520px;margin:30px auto;padding:0 16px}input,select,textarea,button{width:100%;box-sizing:border-box;padding:12px;margin:6px 0;font:inherit}summary{padding:8px 0;font-weight:bold}</style></head><body>
+<h2>Help and Support</h2>
+<details><summary>I paid but did not get my coins or gift</summary><p>Wait a few minutes and refresh. If it is still missing, send us your payment reference below.</p></details>
+<details><summary>I cannot withdraw</summary><p>You need the minimum available balance, a bank account, and your real name and phone saved. The names must match.</p></details>
+<details><summary>Someone is abusing or scamming me</summary><p>Block and report them in the app, then tell us their username.</p></details>
+<h3>Contact us</h3>
+<input id="e" type="email" placeholder="Your email"><select id="t"><option>Account</option><option>Payment</option><option>Withdrawal</option><option>Report abuse</option><option>Other</option></select>
+<textarea id="m" rows="6" maxlength="2000" placeholder="Tell us what happened. Never send your password or card number."></textarea><button id="b">Send</button><p id="r"></p>
+<p><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund">Refunds</a></p>
+<script>
+const $ = (i) => document.getElementById(i);
+$("b").onclick = async () => {
+  $("b").disabled = true;
+  try {
+    const r = await fetch("/api/v1/support", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: $("e").value, topic: $("t").value, message: $("m").value }) });
+    const d = await r.json().catch(() => ({}));
+    $("r").textContent = r.ok ? "Sent. We will reply by email." : (typeof d.detail === "string" ? d.detail : "Could not send.");
+    if (r.ok) $("m").value = "";
+  } catch (e) { $("r").textContent = "No connection. Try again."; }
+  $("b").disabled = false;
+};
+</script></body></html>

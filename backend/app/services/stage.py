@@ -15,7 +15,7 @@ STAGES: dict[str, dict] = {}
 
 
 def _stage(s):
-    return STAGES.setdefault(s.id, {"guests": [], "requests": [], "battle": None})
+    return STAGES.setdefault(s.id, {"guests": [], "requests": [], "battle": None, "clips": False})
 
 
 def on_stage(s, user_id):
@@ -50,6 +50,8 @@ def act(db, me, s, action, user_id=None, minutes=5, teams=False):
             st["guests"].remove(user_id)
         if user_id in st["requests"]:
             st["requests"].remove(user_id)
+    elif action in ("clips_on", "clips_off") and host:     # off until the host says yes
+        st["clips"] = action == "clips_on"
     elif action == "battle" and host:
         if not st["guests"]:
             raise ValueError("Add a guest before starting a battle.")
@@ -76,4 +78,5 @@ def state(db, me, s):
             "requests": [{"id": u, "name": names.get(u, "?")} for u in st["requests"]] if me.id == s.host_id else [],
             "me": "host" if me.id == s.host_id else "guest" if me.id in st["guests"] else
                   "waiting" if me.id in st["requests"] else "viewer",
+            "clips": st["clips"],
             "seconds_left": max(0, int(b["end"] - time.time())) if b else None}

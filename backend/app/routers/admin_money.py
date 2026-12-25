@@ -173,6 +173,21 @@ def battle_player(battle_id: str, action: str, user_id: str, ctx: AdminContext =
     return {"ok": True}
 
 
+@router.get("/support")
+def support_inbox(ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    from app.models.support import SupportMessage
+    rows = db.query(SupportMessage).filter(SupportMessage.done.is_(False)).order_by(SupportMessage.id).limit(200).all()
+    return [{"id": r.id, "email": r.email, "topic": r.topic, "message": r.message} for r in rows]
+
+
+@router.post("/support/{message_id}/done")
+def support_done(message_id: int, ctx: AdminContext = Depends(require_perm("settings.write")), db: Session = Depends(get_db)):
+    from app.models.support import SupportMessage
+    db.query(SupportMessage).filter(SupportMessage.id == message_id).update({"done": True})
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/gifts")
 def gifts(ctx: AdminContext = Depends(require_perm("settings.read")), db: Session = Depends(get_db)):
     return svc.catalog(db, include_inactive=True)

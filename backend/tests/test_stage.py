@@ -1,5 +1,7 @@
 from types import SimpleNamespace as N
 
+import pytest
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -32,3 +34,15 @@ def test_stage_limit_permissions_and_battle(monkeypatch):
         assert len(out["people"]) == 10 and out["seconds_left"] > 290
         stage.act(db, host, s, "remove", "g0")
         assert calls[-1] == ("g0", False) and not stage.on_stage(s, "g0")
+
+
+def test_only_the_host_can_allow_clips():
+    s, host = N(id="s2", host_id="h", room="r"), N(id="h")
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        assert stage.state(db, host, s)["clips"] is False
+        with pytest.raises(ValueError):
+            stage.act(db, N(id="v"), s, "clips_on")
+        stage.act(db, host, s, "clips_on")
+        assert stage.state(db, N(id="v"), s)["clips"] is True
