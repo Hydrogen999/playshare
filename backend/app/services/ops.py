@@ -27,7 +27,7 @@ DEFAULTS: dict[str, dict] = {
     "restrictions": {
         "premium_africa_cents": 100, "premium_asia_cents": 350, "premium_other_cents": 500,   # monthly; yearly = 10x
         "daily_spend_cents": 10000, "new_account_spend_cents": 2000, "max_withdraw_cents": 50000,
-        "auto_payout_max_cents": 1, "report_reporters": 5, "report_hold_hours": 24, "frozen_users": "",
+        "auto_payout_max_cents": 1, "report_reporters": 5, "report_hold_hours": 24, "frozen_users": "", "payout_rules": "NG:2000:0",
     },
     "money": {
         "commission_pct": 40,                  # Zuno keeps this % of every gift's value; the creator gets the rest
@@ -156,7 +156,8 @@ def validate(group: str, d: dict) -> dict:
     if group == "features":
         return {k: _bool(d, k) for k in DEFAULTS["features"]}
     if group == "restrictions":
-        out = {k: _int(d, k, 1, 10_000_000, k.replace("_", " ")) for k in DEFAULTS[group] if k != "frozen_users"}
+        out = {k: _int(d, k, 1, 10_000_000, k.replace("_", " ")) for k in DEFAULTS[group] if k not in ("frozen_users", "payout_rules")}
+        out["payout_rules"] = str(d.get("payout_rules", "NG:2000:0"))[:500]
         out["frozen_users"] = str(d.get("frozen_users", ""))[:5000]
         return out
     if group == "money":

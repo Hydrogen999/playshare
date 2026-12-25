@@ -192,6 +192,15 @@ def withdraw(db: Session, user: User, amount_cents, now: datetime | None = None)
     now = now or _now()
     m = ops.get("money", db)
     a = db.get(PayoutAccount, user.id)
+    from app.models.payout_route import PayoutRoute
+    route = db.get(PayoutRoute, user.id)
+    if a is not None and route and route.account_number == a.account_number and str(amount_cents).isdigit():
+        from app.services.payouts import country_rules
+        rule = country_rules(db).get(route.country)
+        if not rule:
+            raise MoneyError(403, "Withdrawals are not available in your country yet.")
+        if int(amount_cents) < rule[0] or int(amount_cents) <= rule[1]:
+            raise MoneyError(400, f"The minimum withdrawal in your country is ${max(rule[0], rule[1] + 1) / 100:,.2f}.")
     if a is not None:
         from app.services.identity import payout_problem
         problem = payout_problem(db, user.id, a.account_name)

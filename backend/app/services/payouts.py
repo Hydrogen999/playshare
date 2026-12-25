@@ -7,10 +7,28 @@ import httpx
 
 from app.config import settings
 from app.models.monetize import Withdrawal
+from app.models.payout_route import PayoutRoute
 from app.models.payout_transfer import PayoutTransfer
 from app.services import ops
 
 SYSTEM = SimpleNamespace(id="auto")
+CURRENCY = {"NG": "NGN", "GH": "GHS", "KE": "KES"}     # countries whose bank form is built
+
+
+def country_rules(db):
+    """"NG:2000:0 GH:2000:100" -> {code: (minimum cents, fee cents)}. Listed means switched on."""
+    out = {}
+    for item in ops.get("restrictions", db).get("payout_rules", "NG:2000:0").upper().replace(",", " ").split():
+        part = item.split(":")
+        if len(part) == 3 and part[1].isdigit() and part[2].isdigit():
+            out[part[0]] = (int(part[1]), int(part[2]))
+    return out
+
+
+def route_for(db, w):
+    """The picked bank, only if it still matches this withdrawal's account."""
+    r = db.get(PayoutRoute, w.user_id)
+    return r if r and r.account_number == w.account_number else None
 
 
 def _call(method, path, **kw):
@@ -41,25 +59,31 @@ def auto(db, user_id):
     if db.get(PayoutTransfer, w.id):
         return
     try:
-        code = _bank_code(w.bank_name)
-        if not code:
+        route = route_for(db, w)
+        country = route.country if route else "NG"
+        rule = country_rules(db).get(country)
+        code = route.bank_code if route else _bank_code(w.bank_name)
+        if not code or not rule or country not in CURRENCY or w.amount_cents <= rule[1]:
             return
-        who = _call("POST", "/accounts/resolve", json={"account_number": w.account_number, "account_bank": code})
-        if len(_words((who.get("data") or {}).get("account_name")) & _words(w.account_name)) < 2:
-            return
-        q = _call("GET", "/transfers/rates", params={"amount": 100000, "destination_currency": "NGN", "source_currency": "USD"})
+        currency = CURRENCY[country]
+        if country == "NG":
+            who = _call("POST", "/accounts/resolve", json={"account_number": w.account_number, "account_bank": code})
+            if len(_words((who.get("data") or {}).get("account_name")) & _words(w.account_name)) < 2:
+                return
+        q = _call("GET", "/transfers/rates", params={"amount": 100000, "destination_currency": currency, "source_currency": "USD"})
         usd_for_100k = float(q["data"]["source"]["amount"])
-        naira = math.floor(w.amount_cents / 100 * 100000 / usd_for_100k)
+        local = math.floor((w.amount_cents - rule[1]) / 100 * 100000 / usd_for_100k)
     except Exception as e:                  # nothing has been sent yet
         print(f"[payouts] {w.id} left for manual payment: {e}")
         return
-    t = PayoutTransfer(withdrawal_id=w.id, status="sending", amount_local=naira)
+    t = PayoutTransfer(withdrawal_id=w.id, status="sending", amount_local=local)
     db.add(t)
     db.commit()                             # recorded BEFORE sending, so it can never be sent twice
     try:
-        r = _call("POST", "/transfers", json={"account_bank": code, "account_number": w.account_number, "amount": naira,
-                                              "currency": "NGN", "debit_currency": "USD", "reference": f"wd_{w.id}",
-                                              "narration": "Zuno earnings"})
+        r = _call("POST", "/transfers", json={"account_bank": code, "account_number": w.account_number, "amount": local,
+                                              "currency": currency, "debit_currency": "USD", "reference": f"wd_{w.id}",
+                                              "narration": "Zuno earnings",
+                                              **({"destination_branch_code": route.branch_code} if route and route.branch_code else {})})
     except Exception:
         t.status = "unknown"                # it may have gone through: an admin must check
         db.commit()

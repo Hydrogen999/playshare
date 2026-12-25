@@ -346,9 +346,6 @@ def buy_callback():
     return _serve("buy.html")
 
 
-@app.get("/buy/flw-callback")
-def buy_flw_callback():
-    return _serve("buy.html")    
 
 
 @app.get("/premium")
@@ -356,9 +353,6 @@ def premium_page():
     return _serve("premium.html")
 
 
-@app.get("/premium/callback")
-def premium_callback():
-    return _serve("premium.html")
 
 
 @app.get("/leaderboards")
@@ -387,6 +381,10 @@ from app.routers import battles as _battles  # noqa: E402
 app.include_router(_battles.router)
 from app.routers import support as _support  # noqa: E402
 app.include_router(_support.router)
+from app.routers import payout_options as _po  # noqa: E402
+app.include_router(_po.router)
+from app.routers import pay_return as _pay_return  # noqa: E402
+app.include_router(_pay_return.router)
 
 
 @app.get("/support")
@@ -413,9 +411,6 @@ def battlepass_page():
     return _serve("battlepass.html")
 
 
-@app.get("/battlepass/callback")
-def battlepass_callback():
-    return _serve("battlepass.html")
 
 
 @app.get("/settings")
