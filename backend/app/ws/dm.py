@@ -1,3 +1,4 @@
+from app.models.social import ChatGroup
 import asyncio
 import json
 import logging
@@ -84,6 +85,7 @@ class DMHub:
         conns.discard(ws)
         if not conns:
             del self.active_connections[user_id]
+            asyncio.get_running_loop().create_task(gcall_drop(user_id))
             now = datetime.now(timezone.utc)
             asyncio.create_task(self._broadcast_presence(user_id, "offline", now))
             asyncio.create_task(asyncio.to_thread(self._update_last_seen, user_id, now))
@@ -890,6 +892,91 @@ HANDLERS = {
     "dm:delete": handle_delete,
     **{event: handle_call for event in CALL_EVENTS},
 }
+
+
+# ---- group calls: phones send media to each other, this only passes the setup messages
+GROUP_CALL_MAX = 6
+group_calls: dict[str, set[str]] = {}
+
+
+def _group_call_info(user_id, group_id):
+    from app.models.community import Community
+    with SessionLocal() as db:
+        ids = [str(r.user_id) for r in db.query(ChatGroupMember).filter(ChatGroupMember.group_id == group_id)]
+        if str(user_id) not in ids:
+            return None
+        names = {str(u.id): u.username for u in db.query(User).filter(User.id.in_(ids))}
+        hidden = {str(x) for x in blocked_ids(db, str(user_id))}
+        group = db.get(ChatGroup, group_id)
+        return {"names": names, "group": group.name, "public": db.get(Community, group_id) is not None,
+                "ring": [i for i in ids if i != str(user_id) and i not in hidden]}
+
+
+async def handle_gcall_join(user_id, msg):
+    user_id, gid = str(user_id), str(msg.get("group_id") or "")
+    info = await asyncio.to_thread(_group_call_info, user_id, gid)
+    if not info:
+        return
+    room = group_calls.setdefault(gid, set())
+    if user_id not in room and len(room) >= GROUP_CALL_MAX:
+        await dm_hub.send_to_user(user_id, {"type": "gcall:full", "group_id": gid})
+        return
+    first = not room
+    others = [u for u in room if u != user_id]
+    room.add(user_id)
+    await dm_hub.send_to_user(user_id, {"type": "gcall:joined", "group_id": gid, "peers": [
+        {"id": u, "name": info["names"].get(u, "Member")} for u in others]})
+    for u in others:
+        await dm_hub.send_to_user(u, {"type": "gcall:peer-joined", "group_id": gid, "id": user_id,
+                                      "name": info["names"].get(user_id, "Member")})
+    if not first or not hit(f"gcallring:{gid}", 1, 60):
+        return
+    caller = info["names"].get(user_id, "Someone")
+    payload, members = await asyncio.to_thread(
+        _save_group_message, user_id, gid, "\U0001F4DE Started a group call. Tap the call button to join.", None)
+    for u in members:
+        await dm_hub.send_to_user(str(u), payload)
+    if info["public"]:
+        return                      # never ring hundreds of strangers
+    for u in info["ring"]:
+        await dm_hub.send_to_user(u, {"type": "gcall:ring", "group_id": gid, "name": info["group"],
+                                      "caller": caller, "video": bool(msg.get("video"))})
+        if not dm_hub.is_online(u):
+            asyncio.create_task(asyncio.to_thread(
+                fcm.send_to_user, u, {"type": "group_call", "group_id": gid},
+                title=f"{caller} is calling {info['group']}", body="Open the group to join",
+                kind="call", high_priority=True))
+
+
+async def handle_gcall_signal(user_id, msg):
+    gid, target = str(msg.get("group_id") or ""), str(msg.get("target_id") or "")
+    room = group_calls.get(gid, set())
+    if str(user_id) in room and target in room:
+        await dm_hub.send_to_user(target, {"type": "gcall:signal", "group_id": gid,
+                                           "sender_id": str(user_id), "signal": msg.get("signal")})
+
+
+async def handle_gcall_leave(user_id, msg):
+    user_id, gid = str(user_id), str(msg.get("group_id") or "")
+    room = group_calls.get(gid)
+    if not room or user_id not in room:
+        return
+    room.discard(user_id)
+    for u in list(room):
+        await dm_hub.send_to_user(u, {"type": "gcall:peer-left", "group_id": gid, "id": user_id})
+    if not room:
+        group_calls.pop(gid, None)
+
+
+async def gcall_drop(user_id):
+    await asyncio.sleep(20)         # short network blips keep your place in the call
+    if not dm_hub.is_online(user_id):
+        for gid in list(group_calls):
+            await handle_gcall_leave(user_id, {"group_id": gid})
+
+
+HANDLERS.update({"gcall:join": handle_gcall_join, "gcall:signal": handle_gcall_signal,
+                 "gcall:leave": handle_gcall_leave})
 
 
 @router.websocket("/ws/dm")

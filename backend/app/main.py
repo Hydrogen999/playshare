@@ -14,7 +14,7 @@ from app.routers import (
     achievements, admin, admin_auth, ads, ai, auth, avatars, battlepass, chess, daily, dm,
     friends, leaderboards, matches, me, notifications, pay, payments, promo,
     premium, push, referral, rooms, shop, stats, tokens, tournaments,
-    users, xp, groups, polls, communities, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word, live_location, snaps, trips, gifts, streams, earnings, admin_money,
+    users, xp, groups, polls, communities, reel_social, safety, media, calls, verification, life, follow, reel_share, reels, reel_discovery, sounds, word, live_location, snaps, trips, gifts, streams, earnings, admin_money,
 )
 from app.services import ops as ops_service
 from app.services.http_security import SecurityMiddleware, secret_key_problem
@@ -182,6 +182,7 @@ app.include_router(push.router)
 app.include_router(chess.router)
 app.include_router(groups.router)
 app.include_router(polls.router)
+app.include_router(reel_social.router)
 app.include_router(communities.router)
 app.include_router(safety.router)
 app.include_router(media.router)
