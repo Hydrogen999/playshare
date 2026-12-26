@@ -941,11 +941,12 @@ async def handle_gcall_join(user_id, msg):
     for u in info["ring"]:
         await dm_hub.send_to_user(u, {"type": "gcall:ring", "group_id": gid, "name": info["group"],
                                       "caller": caller, "video": bool(msg.get("video"))})
-        if not dm_hub.is_online(u):
-            asyncio.create_task(asyncio.to_thread(
-                fcm.send_to_user, u, {"type": "group_call", "group_id": gid},
-                title=f"{caller} is calling {info['group']}", body="Open the group to join",
-                kind="call", high_priority=True))
+        # Push even if they look online: the app may be in the background.
+        asyncio.create_task(asyncio.to_thread(
+            fcm.send_to_user, u, {"type": "group_call", "group_id": gid, "group_name": info["group"],
+                                  "caller_name": caller, "is_video": "1" if msg.get("video") else "0"},
+            kind="call", high_priority=True,
+            ios_alert={"title": f"{caller} is calling {info['group']}", "body": "Open to join"}))
 
 
 async def handle_gcall_signal(user_id, msg):
@@ -966,6 +967,12 @@ async def handle_gcall_leave(user_id, msg):
         await dm_hub.send_to_user(u, {"type": "gcall:peer-left", "group_id": gid, "id": user_id})
     if not room:
         group_calls.pop(gid, None)
+        info = await asyncio.to_thread(_group_call_info, user_id, gid)
+        if info and not info["public"]:      # nobody left: stop phones ringing
+            for u in info["ring"]:
+                asyncio.create_task(asyncio.to_thread(
+                    fcm.send_to_user, u, {"type": "group_call_end", "group_id": gid},
+                    kind="call", high_priority=True))
 
 
 async def gcall_drop(user_id):

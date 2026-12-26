@@ -52,7 +52,7 @@ def _wants(db: Session, user_id: str, kind: str) -> bool:
 
 
 def send_to_user(user_id: str, data: dict, *, title: str | None = None, body: str | None = None,
-                 kind: str = "dm", high_priority: bool = False) -> int:
+                 kind: str = "dm", high_priority: bool = False, ios_alert: dict | None = None) -> int:
     """Blocking. Returns how many devices accepted it. Run with asyncio.to_thread."""
     if not enabled():
         return 0
@@ -74,6 +74,8 @@ def send_to_user(user_id: str, data: dict, *, title: str | None = None, body: st
                 if high_priority:
                     msg["android"] = {"priority": "HIGH"}
                     msg["apns"] = {"headers": {"apns-priority": "10"}}
+                if ios_alert:      # iPhones show this; Android gets data only and rings itself
+                    msg.setdefault("apns", {})["payload"] = {"aps": {"alert": ios_alert, "sound": "default"}}
                 r = requests.post(
                     f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
                     headers={"Authorization": f"Bearer {access}"}, json={"message": msg}, timeout=10)

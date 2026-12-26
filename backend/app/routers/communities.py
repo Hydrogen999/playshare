@@ -10,6 +10,8 @@ from app.deps import get_current_user
 from app.models.community import Community, CommunityBan
 from app.models.social import ChatGroup, ChatGroupMember, DirectMessage
 from app.models.user import User
+from app.services import admin_auth
+from app.services.admin_deps import require_perm_user
 from app.services.premium import is_premium
 from app.services.ratelimit import hit
 from app.services.safety import blocked_ids
@@ -138,4 +140,22 @@ def allow_back(group_id: str, user_id: str, me: User = Depends(get_current_user)
     _owned(db, group_id, me.id)
     db.query(CommunityBan).filter_by(group_id=group_id, user_id=user_id).delete()
     db.commit()
+    return {"ok": True}
+
+
+@router.delete("/{group_id}")
+def shut_down(group_id: str, admin: User = Depends(require_perm_user("content.moderate", allow_app_token=True)),
+              db: Session = Depends(get_db)):
+    """App admins only. Messages are kept, so reports can still be checked."""
+    group = db.get(ChatGroup, group_id)
+    community = db.get(Community, group_id)
+    if not group or not community:
+        raise HTTPException(404, "Community not found")
+    detail = f"{group.name} ({group_id}), created by {group.creator_id}"
+    db.query(ChatGroupMember).filter_by(group_id=group_id).delete()
+    db.query(CommunityBan).filter_by(group_id=group_id).delete()
+    db.delete(community)
+    db.delete(group)
+    db.commit()
+    admin_auth.log_event(db, "community_shutdown", user_id=admin.id, ok=True, detail=detail)
     return {"ok": True}
