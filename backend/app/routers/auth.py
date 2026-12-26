@@ -206,3 +206,9 @@ def logout_all(user: User = Depends(get_current_user), db: Session = Depends(get
     """Sign this account out on every device (all earlier login tokens stop working)."""
     revoke_all(db, user.id)
     return {"ok": True}
+
+
+@router.post("/renew")
+def renew(me: User = Depends(get_current_user)):
+    """A fresh login token, so people stay signed in until they log out."""
+    return {"access_token": create_access_token(sub=me.id)}

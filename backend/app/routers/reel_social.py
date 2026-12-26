@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.reel_meta import ReelMeta
-from app.models.reel_social import ReelDuet, ReelDuetOff, ReelRepost
+from app.models.reel_social import ReelDuet, ReelDuetOff, ReelRepost, ReelRepostTime, ReelSaved
 from app.models.reels import Reel, UserFollow
 from app.models.user import User
 from app.services import reels as svc
@@ -37,6 +37,7 @@ def _social(db, me, reel):
     source = db.get(Reel, duet.source_id) if duet else None
     creator = db.get(User, source.user_id) if source else None
     return {
+        "saved": db.get(ReelSaved, (reel.id, me.id)) is not None,
         "count": reposters.count(),
         "reposted": db.get(ReelRepost, (reel.id, me.id)) is not None,
         "names": names[:20],
@@ -57,12 +58,14 @@ def toggle_repost(reel_id: str, me: User = Depends(get_current_user), db: Sessio
     row = db.get(ReelRepost, (reel.id, me.id))
     if row:
         db.delete(row)
+        db.query(ReelRepostTime).filter_by(reel_id=reel.id, user_id=me.id).delete()
     else:
         if reel.user_id == me.id or not _public(db, reel):
             raise HTTPException(400, "You can only repost other people's public videos.")
         if not hit(f"repost:{me.id}", 100, 3600):
             raise HTTPException(429, "Slow down a little.")
         db.add(ReelRepost(reel_id=reel.id, user_id=me.id))
+        db.merge(ReelRepostTime(reel_id=reel.id, user_id=me.id))
     db.commit()
     return _social(db, me, reel)
 
@@ -95,3 +98,25 @@ def toggle_duet(reel_id: str, me: User = Depends(get_current_user), db: Session 
         db.add(ReelDuetOff(reel_id=reel.id))
     db.commit()
     return _social(db, me, reel)
+
+
+@router.post("/{reel_id}/save")
+def toggle_save(reel_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    reel = _reel(db, me, reel_id)
+    row = db.get(ReelSaved, (reel.id, me.id))
+    if row:
+        db.delete(row)
+    else:
+        db.add(ReelSaved(reel_id=reel.id, user_id=me.id))
+    db.commit()
+    return _social(db, me, reel)
+
+
+@router.get("/saved/mine")
+def my_saved(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Only ever the caller's own list. Videos they may no longer watch are left out."""
+    rows = db.query(Reel).join(ReelSaved, ReelSaved.reel_id == Reel.id).filter(
+        ReelSaved.user_id == me.id).order_by(ReelSaved.created_at.desc()).limit(60).all()
+    hidden = blocked_ids(db, me.id)
+    rows = [r for r in rows if r.user_id not in hidden]
+    return svc._present(db, svc._meta_mod().filter_viewable(db, me, rows), me.id)

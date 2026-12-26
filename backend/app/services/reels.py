@@ -154,6 +154,32 @@ def purge_user(db: Session, user_id: str) -> None:
 
 
 # ------------------------------------------------------------ feeds
+def _reposted(db: Session, viewer: User, ids: list, hidden) -> list:
+    """(reel, when) for videos reposted by people the viewer follows, newest repost first."""
+    from sqlalchemy import func
+    from app.models.reel_social import ReelRepost, ReelRepostTime
+    who = [i for i in ids if i not in hidden]
+    if not who:
+        return []
+    when = func.max(func.coalesce(ReelRepostTime.created_at, Reel.created_at))
+    found = (db.query(Reel.id, when)
+             .join(ReelRepost, ReelRepost.reel_id == Reel.id)
+             .outerjoin(ReelRepostTime, (ReelRepostTime.reel_id == ReelRepost.reel_id)
+                        & (ReelRepostTime.user_id == ReelRepost.user_id))
+             .filter(ReelRepost.user_id.in_(who), Reel.user_id != viewer.id,
+                     ~Reel.user_id.in_(list(hidden)))
+             .group_by(Reel.id).order_by(when.desc()).limit(100).all())
+    reels = {r.id: r for r in db.query(Reel).filter(Reel.id.in_([f[0] for f in found]))}
+    allowed = {r.id for r in _meta_mod().filter_viewable(db, viewer, list(reels.values()))}
+    out = []
+    for reel_id, at in found:
+        if reel_id in allowed:
+            if isinstance(at, str):        # SQLite hands dates back as text
+                at = datetime.fromisoformat(at)
+            out.append((reels[reel_id], _aware(at)))
+    return out
+
+
 def feed(db: Session, viewer: User, tab: str, offset: int, limit: int) -> dict:
     hidden = blocked_ids(db, viewer.id)
     q = db.query(Reel)
@@ -165,6 +191,12 @@ def feed(db: Session, viewer: User, tab: str, offset: int, limit: int) -> dict:
             return {"reels": [], "next_offset": None}
         rows = q.filter(Reel.user_id.in_(ids)).order_by(Reel.created_at.desc()).limit(200).all()
         rows = _meta_mod().filter_viewable(db, viewer, rows)
+        # Add reposts, placing each video by its latest activity.
+        latest = {r.id: (r, _aware(r.created_at)) for r in rows}
+        for r, at in _reposted(db, viewer, ids, hidden):
+            if r.id not in latest or at > latest[r.id][1]:
+                latest[r.id] = (r, at)
+        rows = [r for r, _ in sorted(latest.values(), key=lambda x: x[1], reverse=True)][:200]
     else:
         since = _now() - timedelta(days=rules.FEED_WINDOW_DAYS)
         rows = q.filter(Reel.created_at >= since, Reel.user_id != viewer.id).order_by(Reel.created_at.desc()).limit(rules.CANDIDATES).all()
@@ -175,6 +207,13 @@ def feed(db: Session, viewer: User, tab: str, offset: int, limit: int) -> dict:
         rows = _meta_rules.spread_authors(rows, lambda r: r.user_id)     # one creator cannot fill a page
         from app.services.access import local_first
         rows = local_first(db, viewer.id, rows, lambda r: r.user_id)
+        # A recent repost from someone you follow takes every 4th place, starting 2nd.
+        ids = [f.following_id for f in db.query(UserFollow).filter(UserFollow.follower_id == viewer.id).all()]
+        shared = [r for r, at in _reposted(db, viewer, ids, hidden) if at >= since][:30]
+        taken = {r.id for r in shared}
+        rows = [r for r in rows if r.id not in taken]
+        for n, r in enumerate(shared):
+            rows.insert(min(1 + n * 4, len(rows)), r)
     chunk, nxt = rules.page(rows, offset, limit)
     return {"reels": _present(db, chunk, viewer.id), "next_offset": nxt}
 

@@ -6,7 +6,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "Zuno"
     SECRET_KEY: str = "dev-secret-change-me-in-production-please"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 365  # renewed each time the app is opened
     DATABASE_URL: str = "sqlite:///./playsphere.db"
     CORS_ORIGINS: str = "http://localhost:8000,http://127.0.0.1:8000"
     REDIS_URL: str = "redis://localhost:6379/0"

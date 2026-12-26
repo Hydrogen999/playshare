@@ -21,7 +21,7 @@ from app.services import call_log, fcm, ip_log
 from app.services.token_guard import token_ok
 from app.services.ratelimit import hit
 from app.services.media import is_own_media_url
-from app.services.safety import blocked_ids, can_see, check_interaction, is_blocked, peek_safety
+from app.services.safety import blocked_ids, is_friend, can_see, check_interaction, is_blocked, peek_safety
 from app.services.userextra import extras
 from sqlalchemy import or_
 
@@ -984,6 +984,27 @@ async def gcall_drop(user_id):
 
 HANDLERS.update({"gcall:join": handle_gcall_join, "gcall:signal": handle_gcall_signal,
                  "gcall:leave": handle_gcall_leave})
+
+
+# ---- watch together: passes the host's place in the video to one friend
+def _watch_name(user_id, target):
+    with SessionLocal() as db:
+        if not is_friend(db, user_id, target) or target in {str(x) for x in blocked_ids(db, user_id)}:
+            return None
+        return db.get(User, user_id).username
+
+
+async def handle_watch(user_id, msg):
+    user_id, target = str(user_id), str(msg.get("target_id") or "")
+    name = await asyncio.to_thread(_watch_name, user_id, target)
+    if not name:
+        return
+    out = {k: msg.get(k) for k in ("type", "reel_id", "position_ms", "playing")}
+    out.update(sender_id=user_id, name=name)
+    await dm_hub.send_to_user(target, out)
+
+
+HANDLERS.update({k: handle_watch for k in ("watch:invite", "watch:join", "watch:state", "watch:end")})
 
 
 @router.websocket("/ws/dm")
