@@ -104,7 +104,8 @@ def get_group_messages(group_id: str, me: User = Depends(get_current_user), db: 
 
     messages = db.query(DirectMessage).filter(
         DirectMessage.group_id == group_id
-    ).order_by(DirectMessage.created_at.asc()).limit(100).all()
+    ).order_by(DirectMessage.created_at.desc()).limit(100).all()
+    messages.reverse()  # newest 100, oldest first
 
     out = []
     for m in messages:
@@ -113,8 +114,9 @@ def get_group_messages(group_id: str, me: User = Depends(get_current_user), db: 
             "id": m.id,
             "sender_id": m.sender_id,
             "sender_username": sender.username if sender else "Unknown",
-            "content": m.content,
-            "media_url": m.media_url,
+            "content": "This message was deleted" if m.deleted_at else m.content,
+            "media_url": None if m.deleted_at else m.media_url,
+            "is_deleted": m.deleted_at is not None,
             "created_at": m.created_at.isoformat()
         })
     return out
