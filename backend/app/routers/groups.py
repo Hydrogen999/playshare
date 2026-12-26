@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -10,7 +12,11 @@ from app.deps import get_current_user
 from app.models.user import User
 from app.models.social import ChatGroup, ChatGroupMember, DirectMessage
 from app.services.safety import blocked_ids, is_friend
-from app.ws.dm import dm_hub  # <-- Import the hub to send live updates!
+from app.config import settings
+from app.models.community import Community
+from app.services import livekit_token
+from app.services.ratelimit import hit
+from app.ws.dm import _save_group_message, dm_hub  # <-- Import the hub to send live updates!
 
 router = APIRouter(prefix="/api/v1/groups", tags=["groups"])
 
@@ -120,3 +126,24 @@ def get_group_messages(group_id: str, me: User = Depends(get_current_user), db: 
             "created_at": m.created_at.isoformat()
         })
     return out
+
+
+@router.post("/{group_id}/call")
+async def group_call(group_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A pass into this group's call room. Members of private groups only."""
+    if not db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=me.id).first():
+        raise HTTPException(403, "You are not a member of this group")
+    if db.get(Community, group_id):
+        raise HTTPException(403, "Calls aren't available in communities.")
+    if not livekit_token.configured():
+        raise HTTPException(503, "Group calls aren't set up yet.")
+    if not hit(f"gcalljoin:{me.id}", 30, 600):
+        raise HTTPException(429, "Please wait a little before joining again.")
+    # Tell the group, but only once every 5 minutes so joining doesn't spam the chat.
+    if hit(f"gcall:{group_id}", 1, 300):
+        payload, members = await asyncio.to_thread(
+            _save_group_message, me.id, group_id, "\U0001F4DE Started a group call. Tap the call button to join.", None)
+        for uid in members:
+            await dm_hub.send_to_user(str(uid), payload)
+    token = livekit_token.make_token(me.id, me.username, f"group-{group_id}", True, ttl_seconds=3600)
+    return {"url": settings.LIVEKIT_URL, "token": token}
