@@ -999,12 +999,16 @@ async def handle_watch(user_id, msg):
     name = await asyncio.to_thread(_watch_name, user_id, target)
     if not name:
         return
-    out = {k: msg.get(k) for k in ("type", "reel_id", "position_ms", "playing")}
+    out = {k: msg.get(k) for k in ("type", "reel_id", "position_ms", "playing", "emoji")}
     out.update(sender_id=user_id, name=name)
     await dm_hub.send_to_user(target, out)
+    if out["type"] == "watch:invite" and hit(f"watchpush:{user_id}:{target}", 1, 120):
+        asyncio.create_task(asyncio.to_thread(
+            fcm.send_to_user, target, {"type": "watch_invite", "sender_id": user_id},
+            title=f"{name} wants to watch reels with you", body="Open the app to join"))
 
 
-HANDLERS.update({k: handle_watch for k in ("watch:invite", "watch:join", "watch:state", "watch:end")})
+HANDLERS.update({k: handle_watch for k in ("watch:invite", "watch:join", "watch:state", "watch:end", "watch:react")})
 
 
 @router.websocket("/ws/dm")
