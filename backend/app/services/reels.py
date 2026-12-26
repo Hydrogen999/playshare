@@ -202,8 +202,9 @@ def feed(db: Session, viewer: User, tab: str, offset: int, limit: int) -> dict:
         rows = q.filter(Reel.created_at >= since, Reel.user_id != viewer.id).order_by(Reel.created_at.desc()).limit(rules.CANDIDATES).all()
         rows = _meta_mod().filter_viewable(db, viewer, rows)
         now = _now()
-        rows.sort(key=lambda r: rules.score(r.views, r.likes, r.comments, r.shares,
-                                            (now - _aware(r.created_at)).total_seconds() / 3600), reverse=True)
+        from app.services.personal import ranked
+        rows = ranked(db, viewer.id, rows, lambda r: rules.score(
+            r.views, r.likes, r.comments, r.shares, (now - _aware(r.created_at)).total_seconds() / 3600))
         rows = _meta_rules.spread_authors(rows, lambda r: r.user_id)     # one creator cannot fill a page
         from app.services.access import local_first
         rows = local_first(db, viewer.id, rows, lambda r: r.user_id)
