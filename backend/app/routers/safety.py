@@ -81,7 +81,7 @@ class ReportIn(BaseModel):
 @router.post("/report")
 def report(data: ReportIn, request: Request, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     guard(request, "report", 20, 24 * 3600, me.id)
-    if data.target_type not in ("user", "message", "status", "post", "reel"):
+    if data.target_type not in ("user", "message", "status", "post", "reel", "comment"):
         raise HTTPException(400, "Unknown report type.")
     reason = data.reason.strip().lower().replace(" ", "_")[:40]
     if reason not in REASONS:
@@ -108,6 +108,12 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
         if not rl:
             raise HTTPException(404, "Reel not found.")
         reported = rl.user_id
+    elif data.target_type == "comment":
+        from app.models.reels import ReelComment
+        cm = db.get(ReelComment, data.target_id)
+        if not cm:
+            raise HTTPException(404, "Comment not found.")
+        reported = cm.user_id
     elif data.target_type == "post":
         from app.models.life import LifePost
         lp = db.get(LifePost, data.target_id)

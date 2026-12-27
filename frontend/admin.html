@@ -468,11 +468,11 @@ function loading() { $("view").innerHTML = '<div class="empty">Loading...</div>'
 async function viewCommunities() {
   const [list, items] = await Promise.all([api("/admin/communities"), can("reports.read") ? api("/admin/reported-items") : []]);
   const act = (path, ask, label) => can("content.moderate") ? `<button data-mod="${esc(path)}" data-ask="${esc(ask)}">${label}</button>` : "";
-  return `<h3>Reported messages and statuses</h3>` + (items.length ? items.map((r) => `<p><b>${esc(r.author)}</b> · ${esc(r.type)} · ${esc(r.reason)}<br>${esc(r.gone ? "(already gone)" : r.text)}
+  return `<h3>Reported comments, messages and statuses</h3>` + (items.length ? items.map((r) => `<p><b>${esc(r.author)}</b> · ${esc(r.type)} · ${esc(r.reason)}<br>${esc(r.gone ? "(already gone)" : r.text)}
       ${/^https?:/.test(r.media_url || "") ? `<br><a href="${esc(r.media_url)}" target="_blank" rel="noopener">Open attachment</a>` : ""}<br>${esc(r.details)}<br>
       ${act(`/admin/reported-items/${r.id}/remove`, "Remove this content?", "Remove")} ${act(`/admin/reported-items/${r.id}/dismiss`, "Dismiss this report?", "Dismiss")}</p>`).join("") : '<div class="empty">Nothing waiting.</div>')
-    + `<h3>Communities</h3>` + (list.length ? list.map((c) => `<p><b>${esc(c.name)}</b> · ${esc(c.category)} · ${c.members} members · by ${esc(c.creator)}<br>${esc(c.description)}<br>
-      ${act(`/admin/communities/${c.id}/shutdown`, "Shut down " + c.name + "? This cannot be undone.", "Shut down")}</p>`).join("") : '<div class="empty">No communities yet.</div>');
+    + `<h3>Communities</h3>` + (list.length ? list.map((c) => `<p><b>${esc(c.name)}</b>${c.verified ? " ✔ Verified" : ""} · ${esc(c.category)} · ${c.members} members · by ${esc(c.creator)}<br>${esc(c.description)}<br>
+      ${act(`/admin/communities/${c.id}/verify`, "Change the verified badge for " + c.name + "?", c.verified ? "Remove badge" : "Verify")} ${act(`/admin/communities/${c.id}/shutdown`, "Shut down " + c.name + "? This cannot be undone.", "Shut down")}</p>`).join("") : '<div class="empty">No communities yet.</div>');
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-mod]");

@@ -10,6 +10,8 @@ from app.deps import get_current_user
 from app.models.user import User
 from app.models.social import ChatGroup, ChatGroupMember, DirectMessage
 from app.services.safety import blocked_ids, is_friend
+from app.models.social import MessageReaction
+from app.models.community import GroupMute
 from app.ws.dm import dm_hub  # <-- Import the hub to send live updates!
 
 router = APIRouter(prefix="/api/v1/groups", tags=["groups"])
@@ -117,7 +119,27 @@ def get_group_messages(group_id: str, me: User = Depends(get_current_user), db: 
             "content": "This message was deleted" if m.deleted_at else m.content,
             "media_url": None if m.deleted_at else m.media_url,
             "is_deleted": m.deleted_at is not None,
+            "reactions": [{"user_id": x.user_id, "emoji": x.emoji}
+                          for x in db.query(MessageReaction).filter(MessageReaction.message_id == m.id)],
             "created_at": m.created_at.isoformat()
         })
     return out
 
+
+
+@router.get("/{group_id}/mute")
+def get_mute(group_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"muted": db.get(GroupMute, (group_id, me.id)) is not None}
+
+
+@router.post("/{group_id}/mute")
+def toggle_mute(group_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=me.id).first():
+        raise HTTPException(403, "You are not a member of this group")
+    row = db.get(GroupMute, (group_id, me.id))
+    if row:
+        db.delete(row)
+    else:
+        db.add(GroupMute(group_id=group_id, user_id=me.id))
+    db.commit()
+    return {"muted": row is None}

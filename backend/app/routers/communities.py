@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models.community import Community, CommunityAdminsOnly, CommunityBan
+from app.models.community import Community, CommunityAdminsOnly, CommunityBan, CommunityCoAdmin, CommunityProfile
+from app.services.media import BadMedia, save_media
 from app.models.social import ChatGroup, ChatGroupMember, DirectMessage
 from app.models.user import User
 from app.services import admin_auth
@@ -20,7 +21,7 @@ from app.ws.dm import dm_hub
 router = APIRouter(prefix="/api/v1/communities", tags=["communities"])
 
 CATEGORIES = ["Football", "Music", "Gaming", "Movies", "Tech", "Fashion", "Other"]
-MAX_MEMBERS = 500
+MAX_MEMBERS = 5000
 
 
 class CommunityIn(BaseModel):
@@ -38,9 +39,12 @@ def list_communities(q: str = "", me: User = Depends(get_current_user), db: Sess
     words = q.lower().split()[:6]     # every word must appear in the name, purpose or category
     rows = [(c, g) for c, g in rows
             if all(w in f"{g.name} {c.description} {c.category}".lower() for w in words)]
+    profiles = {p.group_id: p for p in db.query(CommunityProfile)}
     out = [
         {"id": g.id, "name": g.name, "category": c.category, "description": c.description,
-         "member_count": counts.get(g.id, 0), "joined": g.id in mine, "owner": g.creator_id == me.id}
+         "member_count": counts.get(g.id, 0), "joined": g.id in mine, "owner": g.creator_id == me.id,
+         "rules": getattr(profiles.get(g.id), "rules", ""), "photo_url": getattr(profiles.get(g.id), "photo_url", None),
+         "verified": getattr(profiles.get(g.id), "verified", "0") == "1"}
         for c, g in rows if g.creator_id not in hidden
     ]
     return sorted(out, key=lambda x: -x["member_count"])[:100]
@@ -103,7 +107,12 @@ def role(group_id: str, me: User = Depends(get_current_user), db: Session = Depe
     c = db.get(Community, group_id)
     if not c or not group or not db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=me.id).first():
         return {"community": False, "owner": False}
-    return {"community": True, "owner": group.creator_id == me.id, "name": group.name, "category": c.category,
+    p = db.get(CommunityProfile, group_id)
+    pin = db.get(DirectMessage, p.pinned_id) if p and p.pinned_id else None
+    owner = group.creator_id == me.id
+    return {"community": True, "owner": owner, "staff": owner or db.get(CommunityCoAdmin, (group_id, me.id)) is not None,
+            "rules": p.rules if p else "", "photo_url": p.photo_url if p else None,
+            "pinned": pin.content if pin and pin.deleted_at is None else None, "name": group.name, "category": c.category,
             "description": c.description, "admins_only": db.get(CommunityAdminsOnly, group_id) is not None,
             "members": db.query(ChatGroupMember).filter_by(group_id=group_id).count()}
 
@@ -111,7 +120,7 @@ def role(group_id: str, me: User = Depends(get_current_user), db: Session = Depe
 @router.delete("/{group_id}/messages/{message_id}")
 async def delete_message(group_id: str, message_id: str, me: User = Depends(get_current_user),
                          db: Session = Depends(get_db)):
-    _owned(db, group_id, me.id)
+    _staff(db, group_id, me.id)
     msg = db.get(DirectMessage, message_id)
     if not msg or msg.group_id != group_id:
         raise HTTPException(404, "Message not found")
@@ -126,7 +135,11 @@ async def delete_message(group_id: str, message_id: str, me: User = Depends(get_
 
 @router.post("/{group_id}/remove/{user_id}")
 def remove(group_id: str, user_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _owned(db, group_id, me.id)
+    _staff(db, group_id, me.id)
+    group = db.get(ChatGroup, group_id)
+    if user_id == group.creator_id or (db.get(CommunityCoAdmin, (group_id, user_id)) and me.id != group.creator_id):
+        raise HTTPException(403, "Only the creator can remove an admin.")
+    db.query(CommunityCoAdmin).filter_by(group_id=group_id, user_id=user_id).delete()
     if user_id == me.id:
         raise HTTPException(400, "You can't remove yourself.")
     db.merge(CommunityBan(group_id=group_id, user_id=user_id))
@@ -203,3 +216,72 @@ def media(group_id: str, me: User = Depends(get_current_user), db: Session = Dep
     if hidden:
         q = q.filter(~DirectMessage.sender_id.in_(list(hidden)))
     return [{"url": m.media_url} for m in q.order_by(DirectMessage.created_at.desc()).limit(60).all()]
+
+
+def _staff(db, group_id, user_id):
+    member = db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=user_id).first()
+    if not (member and db.get(CommunityCoAdmin, (group_id, user_id))):
+        _owned(db, group_id, user_id)
+
+
+def _profile(db, group_id):
+    p = db.get(CommunityProfile, group_id)
+    if not p:
+        p = CommunityProfile(group_id=group_id, rules="", verified="0")
+        db.add(p)
+    return p
+
+
+class RulesIn(BaseModel):
+    rules: str
+
+
+@router.patch("/{group_id}/rules")
+def set_rules(group_id: str, data: RulesIn, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _owned(db, group_id, me.id)
+    _profile(db, group_id).rules = data.rules.strip()[:1000]
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{group_id}/pin/{message_id}")
+def pin(group_id: str, message_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Pinning the pinned message again unpins it."""
+    _staff(db, group_id, me.id)
+    msg = db.get(DirectMessage, message_id)
+    if not msg or msg.group_id != group_id:
+        raise HTTPException(404, "Message not found")
+    p = _profile(db, group_id)
+    p.pinned_id = None if p.pinned_id == message_id else message_id
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/{group_id}/co-admin/{user_id}")
+def co_admin(group_id: str, user_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Creator only. Calling it again takes the role away."""
+    _owned(db, group_id, me.id)
+    if user_id == me.id or not db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=user_id).first():
+        raise HTTPException(400, "Pick a subscriber.")
+    row = db.get(CommunityCoAdmin, (group_id, user_id))
+    if row:
+        db.delete(row)
+    else:
+        db.add(CommunityCoAdmin(group_id=group_id, user_id=user_id))
+    db.commit()
+    return {"admin": row is None}
+
+
+@router.post("/{group_id}/photo")
+def photo(group_id: str, file: UploadFile = File(...), me: User = Depends(get_current_user),
+          db: Session = Depends(get_db)):
+    _owned(db, group_id, me.id)
+    if not hit(f"cphoto:{me.id}", 10, 3600):
+        raise HTTPException(429, "Try again later.")
+    try:
+        url = save_media(db, me.id, file.file.read(8 * 1024 * 1024 + 1), file.filename or "", only=("image",))
+    except BadMedia as e:
+        raise HTTPException(400, str(e))
+    _profile(db, group_id).photo_url = url
+    db.commit()
+    return {"photo_url": url}

@@ -298,8 +298,8 @@ def _save_group_message(sender_id, group_id, content, media_url):
         member_ids = [m[0] for m in members]
         if str(sender_id) not in {str(m) for m in member_ids}:
             return None, []
-        from app.models.community import CommunityAdminsOnly
-        if db.get(CommunityAdminsOnly, group_id):
+        from app.models.community import CommunityAdminsOnly, CommunityCoAdmin
+        if db.get(CommunityAdminsOnly, group_id) and not db.get(CommunityCoAdmin, (group_id, str(sender_id))):
             group = db.get(ChatGroup, group_id)
             if not group or str(group.creator_id) != str(sender_id):
                 return None, []
@@ -493,6 +493,12 @@ async def handle_group_send(user_id, msg):
         return
 
     await dm_hub.send_to_users(member_ids, out_msg)
+
+    from app.services import group_push
+    away = [u for u in member_ids if not dm_hub.is_online(str(u))]
+    if away:
+        asyncio.create_task(asyncio.to_thread(
+            group_push.notify, str(user_id), str(group_id), str(content or ""), away))
 
 def _valid_reply(reply_to_id, a, b):
     if not isinstance(reply_to_id, str):
@@ -943,7 +949,9 @@ async def handle_gcall_join(user_id, msg):
         await dm_hub.send_to_user(str(u), payload)
     if info["public"]:
         return                      # never ring hundreds of strangers
-    for u in info["ring"]:
+    from app.services.group_push import muted_ids
+    muted = await asyncio.to_thread(muted_ids, gid)
+    for u in [x for x in info["ring"] if x not in muted]:
         await dm_hub.send_to_user(u, {"type": "gcall:ring", "group_id": gid, "name": info["group"],
                                       "caller": caller, "video": bool(msg.get("video"))})
         # Push even if they look online: the app may be in the background.
