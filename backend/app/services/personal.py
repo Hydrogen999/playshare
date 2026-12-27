@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+from app.models.engagement import ReelWatch
 from app.models.reel_meta import ReelMeta
 from app.models.reel_social import ReelRepost, ReelSaved
 from app.models.reels import Reel, ReelLike, ReelView, UserFollow
@@ -18,6 +19,19 @@ def ranked(db, viewer_id: str, rows: list, base_score) -> list:
             q = q.filter(model.created_at < settled)
         for (reel_id,) in q.limit(300):
             signals[reel_id] += weight
+
+    # Watch time: finishing counts, replaying counts more, skipping counts against.
+    skipped = []
+    q = db.query(ReelWatch.reel_id, ReelWatch.ratio).filter(
+        ReelWatch.user_id == viewer_id, ReelWatch.created_at < settled)
+    for reel_id, ratio in q.order_by(ReelWatch.created_at.desc()).limit(300):
+        if ratio >= 1.6:
+            signals[reel_id] += 2
+        elif ratio >= 0.8:
+            signals[reel_id] += 1
+        elif ratio < 0.2:
+            skipped.append(reel_id)
+    disliked = Counter(t for (t,) in db.query(ReelMeta.category).filter(ReelMeta.reel_id.in_(skipped)) if t)
 
     creators, topics = Counter(), Counter()
     if signals:
@@ -40,7 +54,10 @@ def ranked(db, viewer_id: str, rows: list, base_score) -> list:
                 + (0.5 if r.user_id in follows else 0))
 
     def final(r):
-        return base_score(r) * (1 + liking(r)) * (0.2 if r.id in seen else 1)
+        topic = meta.get(r.id)
+        # A topic they mostly skip sinks, but never disappears.
+        bored = 0.6 if disliked[topic] >= 3 and disliked[topic] > topics[topic] else 1
+        return base_score(r) * (1 + liking(r)) * bored * (0.2 if r.id in seen else 1)
 
     best = sorted(rows, key=final, reverse=True)
     # Keep discovery alive: every 5th video is something outside their usual taste.

@@ -60,6 +60,8 @@ async def create_poll(data: PollIn, me: User = Depends(get_current_user), db: Se
         raise HTTPException(429, "Too many polls. Try again later.")
     payload, members = await asyncio.to_thread(
         _save_group_message, me.id, data.group_id, f"\U0001F4CA Poll: {question}", None)
+    if payload is None:
+        raise HTTPException(403, "Only the admin can post here.")
     db.add(GroupPoll(message_id=payload["id"], group_id=data.group_id, question=question, options=options))
     db.commit()
     for uid in members:

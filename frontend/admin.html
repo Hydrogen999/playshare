@@ -453,6 +453,7 @@ function stepModal(msg) {
 /* ============ app logic ============ */
 const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users", "Users", "\u{1F465}", "users.read"], ["verification", "Verification", "\u2705", "verification.read"],
   ["reports", "Reports", "\u{1F6A9}", "reports.read"],
+  ["communities", "Communities", "\u{1F46A}", "content.read"],
   ["content", "Content review", "\u{1F3AC}", "content.read"], ["settings", "App settings", "\u2699\uFE0F", "settings.read"], ["prices", "Prices and coins", "\u{1F4B0}", "settings.read"], ["money", "Gifts and payouts", "\u{1F381}", "settings.read"],
   ["partners", "Partners", "\u{1F91D}", "partners.read"], ["announce", "Announcements", "\u{1F4E3}", "announce.read"], ["health", "Health and usage", "\u{1FA7A}", "health.read"],
   ["payments", "Payments", "\u{1F4B3}", "payments.read"], ["discovery", "Featured and trending", "\u2728", "discovery.read"], ["banned", "Banned", "\u{1F6AB}", "users.read"], ["activity", "Activity log", "\u{1F4DC}", "audit.read"],
@@ -464,6 +465,22 @@ function buildNav() {
   $("nav").innerHTML = allowedPages().map(([k, l, i]) => `<button data-page="${k}" class="${k === page ? "on" : ""}"><span class="ico">${i}</span>${l}${pill[k] ? `<span class="pill">${pill[k]}</span>` : ""}</button>`).join("");
 }
 function loading() { $("view").innerHTML = '<div class="empty">Loading...</div>'; }
+async function viewCommunities() {
+  const [list, items] = await Promise.all([api("/admin/communities"), can("reports.read") ? api("/admin/reported-items") : []]);
+  const act = (path, ask, label) => can("content.moderate") ? `<button data-mod="${esc(path)}" data-ask="${esc(ask)}">${label}</button>` : "";
+  return `<h3>Reported messages and statuses</h3>` + (items.length ? items.map((r) => `<p><b>${esc(r.author)}</b> · ${esc(r.type)} · ${esc(r.reason)}<br>${esc(r.gone ? "(already gone)" : r.text)}
+      ${/^https?:/.test(r.media_url || "") ? `<br><a href="${esc(r.media_url)}" target="_blank" rel="noopener">Open attachment</a>` : ""}<br>${esc(r.details)}<br>
+      ${act(`/admin/reported-items/${r.id}/remove`, "Remove this content?", "Remove")} ${act(`/admin/reported-items/${r.id}/dismiss`, "Dismiss this report?", "Dismiss")}</p>`).join("") : '<div class="empty">Nothing waiting.</div>')
+    + `<h3>Communities</h3>` + (list.length ? list.map((c) => `<p><b>${esc(c.name)}</b> · ${esc(c.category)} · ${c.members} members · by ${esc(c.creator)}<br>${esc(c.description)}<br>
+      ${act(`/admin/communities/${c.id}/shutdown`, "Shut down " + c.name + "? This cannot be undone.", "Shut down")}</p>`).join("") : '<div class="empty">No communities yet.</div>');
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-mod]");
+  if (!b || !confirm(b.dataset.ask)) return;
+  b.disabled = true;
+  try { await api(b.dataset.mod, { method: "POST" }); await show("communities"); }
+  catch (err) { b.disabled = false; toast(err.message, "bad"); }
+});
 async function show(p) {
   const meta = PAGES.find((x) => x[0] === p);
   if (!meta || !can(meta[3])) { const first = allowedPages()[0]; if (!first) return; p = first[0]; }
@@ -481,6 +498,7 @@ async function show(p) {
     } else if (p === "reports") {
       const [a, r] = await Promise.all([api("/admin/reported-accounts"), api("/safety/admin/reports?status=open&limit=100")]);
       $("view").innerHTML = viewReports(a, r);
+    } else if (p === "communities") { $("view").innerHTML = await viewCommunities();
     } else if (p === "content") { $("view").innerHTML = await viewContent();
     } else if (p === "settings") { $("view").innerHTML = await viewSettings();
     } else if (p === "prices") { $("view").innerHTML = await viewPrices();

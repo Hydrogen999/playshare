@@ -15,3 +15,9 @@ class CommunityBan(Base):
     __tablename__ = "community_bans"
     group_id = Column(String(36), primary_key=True)
     user_id = Column(String(36), primary_key=True)
+
+
+class CommunityAdminsOnly(Base):
+    """A row here means only the creator may post. A new table, so no migration is needed."""
+    __tablename__ = "community_admins_only"
+    group_id = Column(String(36), primary_key=True)

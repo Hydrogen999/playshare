@@ -298,6 +298,11 @@ def _save_group_message(sender_id, group_id, content, media_url):
         member_ids = [m[0] for m in members]
         if str(sender_id) not in {str(m) for m in member_ids}:
             return None, []
+        from app.models.community import CommunityAdminsOnly
+        if db.get(CommunityAdminsOnly, group_id):
+            group = db.get(ChatGroup, group_id)
+            if not group or str(group.creator_id) != str(sender_id):
+                return None, []
 
         mm = DirectMessage(
             sender_id=sender_id,

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models.community import Community, CommunityBan
+from app.models.community import Community, CommunityAdminsOnly, CommunityBan
 from app.models.social import ChatGroup, ChatGroupMember, DirectMessage
 from app.models.user import User
 from app.services import admin_auth
@@ -30,11 +30,14 @@ class CommunityIn(BaseModel):
 
 
 @router.get("")
-def list_communities(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_communities(q: str = "", me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     counts = dict(db.query(ChatGroupMember.group_id, func.count()).group_by(ChatGroupMember.group_id).all())
     mine = {r.group_id for r in db.query(ChatGroupMember).filter_by(user_id=me.id)}
     hidden = blocked_ids(db, me.id)
     rows = db.query(Community, ChatGroup).filter(Community.group_id == ChatGroup.id).all()
+    words = q.lower().split()[:6]     # every word must appear in the name, purpose or category
+    rows = [(c, g) for c, g in rows
+            if all(w in f"{g.name} {c.description} {c.category}".lower() for w in words)]
     out = [
         {"id": g.id, "name": g.name, "category": c.category, "description": c.description,
          "member_count": counts.get(g.id, 0), "joined": g.id in mine, "owner": g.creator_id == me.id}
@@ -48,8 +51,8 @@ def create_community(data: CommunityIn, me: User = Depends(get_current_user), db
     if not is_premium(db, me.id):
         raise HTTPException(403, "Creating a community is a Premium feature.")
     name, description = data.name.strip(), data.description.strip()
-    if not 3 <= len(name) <= 64 or len(description) > 200 or data.category not in CATEGORIES:
-        raise HTTPException(400, "Use a name of 3-64 characters and a short description.")
+    if not 3 <= len(name) <= 64 or not 10 <= len(description) <= 200 or data.category not in CATEGORIES:
+        raise HTTPException(400, "Add a name (3-64 characters) and its purpose (10-200 characters).")
     if not hit(f"community:{me.id}", 3, 86400):
         raise HTTPException(429, "You can create 3 communities a day.")
     group = ChatGroup(name=name, creator_id=me.id)
@@ -97,7 +100,12 @@ def _owned(db, group_id, user_id):
 @router.get("/{group_id}/role")
 def role(group_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     group = db.get(ChatGroup, group_id)
-    return {"owner": bool(db.get(Community, group_id) and group and group.creator_id == me.id)}
+    c = db.get(Community, group_id)
+    if not c or not group or not db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=me.id).first():
+        return {"community": False, "owner": False}
+    return {"community": True, "owner": group.creator_id == me.id, "name": group.name, "category": c.category,
+            "description": c.description, "admins_only": db.get(CommunityAdminsOnly, group_id) is not None,
+            "members": db.query(ChatGroupMember).filter_by(group_id=group_id).count()}
 
 
 @router.delete("/{group_id}/messages/{message_id}")
@@ -159,3 +167,39 @@ def shut_down(group_id: str, admin: User = Depends(require_perm_user("content.mo
     db.commit()
     admin_auth.log_event(db, "community_shutdown", user_id=admin.id, ok=True, detail=detail)
     return {"ok": True}
+
+
+class SettingsIn(BaseModel):
+    description: str
+    category: str
+    admins_only: bool
+
+
+@router.patch("/{group_id}/settings")
+def save_settings(group_id: str, data: SettingsIn, me: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    _owned(db, group_id, me.id)
+    description = data.description.strip()
+    if not 10 <= len(description) <= 200 or data.category not in CATEGORIES:
+        raise HTTPException(400, "The purpose must be 10-200 characters.")
+    c = db.get(Community, group_id)
+    c.description, c.category = description, data.category
+    row = db.get(CommunityAdminsOnly, group_id)
+    if data.admins_only and not row:
+        db.add(CommunityAdminsOnly(group_id=group_id))
+    elif row and not data.admins_only:
+        db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{group_id}/media")
+def media(group_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not db.query(ChatGroupMember).filter_by(group_id=group_id, user_id=me.id).first():
+        raise HTTPException(403, "Subscribe to see the media.")
+    q = db.query(DirectMessage).filter(DirectMessage.group_id == group_id, DirectMessage.media_url.isnot(None),
+                                       DirectMessage.deleted_at.is_(None))
+    hidden = blocked_ids(db, me.id)
+    if hidden:
+        q = q.filter(~DirectMessage.sender_id.in_(list(hidden)))
+    return [{"url": m.media_url} for m in q.order_by(DirectMessage.created_at.desc()).limit(60).all()]
