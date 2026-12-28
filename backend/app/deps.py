@@ -45,6 +45,8 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Session ended. Please sign in again.")
     from app.services.access import record
     record(db, user.id, request)
+    from app.services.activity import mark
+    mark(user.id)
     return user
 
 
@@ -58,3 +60,5 @@ from app.models import payout_transfer as _pt  # noqa: E402,F401  (table must ex
 from app.models import battle as _battle  # noqa: E402,F401  (table must exist at startup)
 from app.models import support as _support_model  # noqa: E402,F401  (table must exist at startup)
 from app.models import payout_route as _pr  # noqa: E402,F401  (table must exist at startup)
+from app.models import reel_social as _reel_social  # noqa: E402,F401  (table must exist at startup)
+from app.models import engagement as _engagement  # noqa: E402,F401  (table must exist at startup)

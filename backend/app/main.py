@@ -107,7 +107,10 @@ async def lifespan(app: FastAPI):
     trip_task = asyncio.create_task(_trip_loop())
     task = asyncio.create_task(_purge_loop())
     word_task = asyncio.create_task(_word_loop())
+    from app.services import daily_challenge
+    challenge_task = asyncio.create_task(daily_challenge.loop())
     yield
+    challenge_task.cancel()
     task.cancel()
     word_task.cancel()
     trip_task.cancel()

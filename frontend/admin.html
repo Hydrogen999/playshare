@@ -453,8 +453,10 @@ function stepModal(msg) {
 /* ============ app logic ============ */
 const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users", "Users", "\u{1F465}", "users.read"], ["verification", "Verification", "\u2705", "verification.read"],
   ["reports", "Reports", "\u{1F6A9}", "reports.read"],
+  ["growth", "Growth", "\u{1F4C8}", "overview.read"],
+  ["challenge", "Daily Challenge", "\u{1F3C6}", "content.read"],
   ["communities", "Communities", "\u{1F46A}", "content.read"],
-  ["content", "Content review", "\u{1F3AC}", "content.read"], ["settings", "App settings", "\u2699\uFE0F", "settings.read"], ["prices", "Prices and coins", "\u{1F4B0}", "settings.read"], ["money", "Gifts and payouts", "\u{1F381}", "settings.read"],
+  ["content", "Content review", "\u{1F3AC}", "content.read"], ["settings", "App settings", "\u2699\uFE0F", "settings.read"], ["prices", "Prices and coins", "\u{1F4B0}", "settings.read"], ["levels", "Supporter levels", "\u{1F451}", "settings.read"], ["money", "Gifts and payouts", "\u{1F381}", "settings.read"],
   ["partners", "Partners", "\u{1F91D}", "partners.read"], ["announce", "Announcements", "\u{1F4E3}", "announce.read"], ["health", "Health and usage", "\u{1FA7A}", "health.read"],
   ["payments", "Payments", "\u{1F4B3}", "payments.read"], ["discovery", "Featured and trending", "\u2728", "discovery.read"], ["banned", "Banned", "\u{1F6AB}", "users.read"], ["activity", "Activity log", "\u{1F4DC}", "audit.read"],
   ["security", "Security log", "\u{1F6E1}", "security.read"], ["sessions", "Sessions", "\u{1F4BB}", "sessions.own"], ["team", "Team and roles", "\u{1F451}", "admins.manage"]];
@@ -465,6 +467,40 @@ function buildNav() {
   $("nav").innerHTML = allowedPages().map(([k, l, i]) => `<button data-page="${k}" class="${k === page ? "on" : ""}"><span class="ico">${i}</span>${l}${pill[k] ? `<span class="pill">${pill[k]}</span>` : ""}</button>`).join("");
 }
 function loading() { $("view").innerHTML = '<div class="empty">Loading...</div>'; }
+async function viewLevels() {
+  const v = await api("/admin/supporter-levels");
+  const off = can("settings.write") ? "" : "disabled";
+  return `<h3>Total a person must spend on gifts to reach each level (USD)</h3>`
+    + ["Bronze", "Silver", "Gold", "Diamond"].map((n) => `<p><label>${n} <input id="lv${n}" type="number" min="0.01" step="0.01" value="${esc(String(v[n]))}" ${off}></label></p>`).join("")
+    + (off ? "" : `<button id="lvSave">Save levels</button>`)
+    + `<p>Changes apply straight away, including to people who have already spent.</p>`;
+}
+document.addEventListener("click", async (e) => {
+  if (!e.target.closest("#lvSave") || !confirm("Save the new level amounts?")) return;
+  const body = {};
+  for (const n of ["Bronze", "Silver", "Gold", "Diamond"]) body[n] = Number(val("lv" + n));
+  try { await api("/admin/supporter-levels", { method: "POST", body }); toast("Saved"); await show("levels"); }
+  catch (err) { toast(err.message, "bad"); }
+});
+async function viewGrowth() {
+  const g = await api("/admin/growth");
+  const back = (b) => b.percent === null ? "Not enough data yet" : `${b.percent}% of ${b.people}`;
+  const row = (label, value) => `<p>${esc(label)}: <b>${esc(String(value))}</b></p>`;
+  return `<h3>Active people</h3>${row("Today", g.active.today)}${row("Last 7 days", g.active.week)}${row("Last 30 days", g.active.month)}
+    <div class="card"><h3>Active each day, last 14 days (UTC)</h3>${chartBars(g.daily)}</div>
+    <h3>Do new people come back?</h3>${row("The next day", back(g.back.next_day))}${row("A week later", back(g.back.week))}
+    <h3>Last 7 days</h3>${Object.entries(g.week).map(([k, v]) => row(k, v)).join("")}${row("Communities in total", g.communities)}`;
+}
+async function viewDailyChallenge() {
+  const d = await api("/admin/daily-challenge");
+  const by = (mine) => mine ? "yours" : "built-in theme";
+  const sent = !d.push_ready ? "Push notifications are not set up on the server."
+    : d.sent_phones === null ? "Not sent yet today. It goes out at 6:00 PM Nigeria time."
+    : `Sent today to ${d.sent_phones} phone(s).`;
+  return `<h3>Today: ${esc(d.title)}</h3><p>#${esc(d.tag)} · ${by(d.from_admin)}</p><p>${esc(sent)}</p>
+    <h3>Entries (${d.entries.length})</h3>` + (d.entries.length ? d.entries.map((e) => `<p><b>${esc(e.username)}</b> · ${e.likes} likes<br>${esc(e.caption)}</p>`).join("") : '<div class="empty">No entries yet.</div>')
+    + `<h3>Next 7 days</h3>` + d.upcoming.map((u) => `<p>${esc(u.day)} · <b>${esc(u.title)}</b> · #${esc(u.tag)} · ${by(u.from_admin)}</p>`).join("");
+}
 async function viewCommunities() {
   const [list, items] = await Promise.all([api("/admin/communities"), can("reports.read") ? api("/admin/reported-items") : []]);
   const act = (path, ask, label) => can("content.moderate") ? `<button data-mod="${esc(path)}" data-ask="${esc(ask)}">${label}</button>` : "";
@@ -498,6 +534,9 @@ async function show(p) {
     } else if (p === "reports") {
       const [a, r] = await Promise.all([api("/admin/reported-accounts"), api("/safety/admin/reports?status=open&limit=100")]);
       $("view").innerHTML = viewReports(a, r);
+    } else if (p === "levels") { $("view").innerHTML = await viewLevels();
+    } else if (p === "growth") { $("view").innerHTML = await viewGrowth();
+    } else if (p === "challenge") { $("view").innerHTML = await viewDailyChallenge();
     } else if (p === "communities") { $("view").innerHTML = await viewCommunities();
     } else if (p === "content") { $("view").innerHTML = await viewContent();
     } else if (p === "settings") { $("view").innerHTML = await viewSettings();
