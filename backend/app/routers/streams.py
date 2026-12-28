@@ -2,6 +2,8 @@
 
 import asyncio
 
+from app.routers.engagement import supporter_level
+from app.services.ratelimit import hit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -62,6 +64,11 @@ async def go_live(data: StartIn, request: Request, me: User = Depends(get_curren
 @router.post("/{stream_id}/join")
 async def join(stream_id: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     out = await _run(svc.join, db, me, stream_id)
+    level = supporter_level(db, me.id)
+    # Announce supporters, but not again every time they reconnect.
+    if level and me.id != out["stream"]["host_id"] and hit(f"enter:{stream_id}:{me.id}", 1, 600):
+        await _room(stream_id, out["stream"]["host_id"],
+                    {"type": "stream:enter", "username": me.username, "level": level})
     await _room(stream_id, out["stream"]["host_id"], {"type": "stream:viewers", "viewers": out["stream"]["viewers"]})
     return out
 
@@ -97,7 +104,7 @@ async def chat(stream_id: str, data: ChatIn, request: Request, me: User = Depend
     s = await _run(svc.get_active, db, stream_id)
     if s.host_id != me.id and me.id not in svc.members(stream_id):
         raise HTTPException(403, "Join the live to chat.")
-    await _room(stream_id, s.host_id, {"type": "stream:chat", "user_id": me.id, "username": me.username, "text": text})
+    await _room(stream_id, s.host_id, {"type": "stream:chat", "user_id": me.id, "username": me.username, "text": text, "level": supporter_level(db, me.id)})
     return {"ok": True}
 
 
@@ -106,7 +113,7 @@ async def gift(stream_id: str, data: GiftIn, request: Request, me: User = Depend
     guard(request, "livegift", 120, 60, me.id)
     s = await _run(svc.get_active, db, stream_id)
     out = await _run(monetize.send, db, me, s, data.gift_id, data.quantity, receiver_id=data.receiver_id)
-    await _room(stream_id, s.host_id, {"type": "stream:gift", **out})
+    await _room(stream_id, s.host_id, {"type": "stream:gift", **out, "level": supporter_level(db, me.id)})
     return {"ok": True, "inventory": await _run(monetize.inventory, db, me)}
 
 

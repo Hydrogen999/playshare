@@ -85,3 +85,9 @@ def supporters(user_id: str, me: User = Depends(get_current_user), db: Session =
         mine = {"next": above[-1][1], "percent": cents * 100 // above[-1][0]} if above else None
     return {"level": _level(int(spent.get(user_id, 0)), table), "progress": mine,
             "top": [{"username": names[i], "level": _level(int(spent.get(i, 0)), table)} for i in ids if i in names]}
+
+
+def supporter_level(db, user_id: str):
+    """The person's level name, or None."""
+    spent = db.query(func.sum(GiftSend.value_cents)).filter(GiftSend.sender_id == user_id).scalar() or 0
+    return _level(int(spent), levels(db))
