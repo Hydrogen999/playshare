@@ -156,14 +156,12 @@ async def send_dm(
     if why:
         raise HTTPException(403, why)
 
-    if media and not _is_premium(db, me.id):
-        raise HTTPException(403, "Only Premium users can send images. Upgrade to Premium!")
-
     media_url = None
     if media:
         data = await media.read(MAX_ANY + 1)
         try:
-            media_url = save_media(db, me.id, data, media.filename or "")
+            media_url = save_media(db, me.id, data, media.filename or "",
+                                   only=None if _is_premium(db, me.id) else ("image",))
         except BadMedia as e:
             raise HTTPException(400, str(e))
 

@@ -456,3 +456,11 @@ def verification_done():
     """Where Flutterwave sends people after paying. Straight back to their status page."""
     from fastapi.responses import RedirectResponse
     return RedirectResponse("/verify?paid=1", status_code=302)
+
+
+from app.routers import market as _market  # noqa: E402
+from app.models.market import Shop as _Shop  # noqa: E402
+app.include_router(_market.router)
+from app.routers import market_orders as _orders  # noqa: E402
+app.include_router(_orders.router)
+Base.metadata.create_all(bind=engine, tables=[t for n, t in Base.metadata.tables.items() if n.startswith("market_")])
