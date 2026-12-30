@@ -486,25 +486,31 @@ document.addEventListener("click", async (e) => {
 async function viewMarket() {
   const m = await api("/admin/market/overview"), s = m.settings;
   const orders = await api("/admin/market/orders");
+  const ft = await api("/admin/market/features");
   const order = (o) => `<div class="card"><b>${esc(o.product_name)}</b> x${num(o.quantity)} · \u20A6${num(o.total)} · <b>${esc(o.status)}</b>
     <div>Buyer @${esc(o.buyer)} · Seller @${esc(o.seller)}</div><div class="muted">Buyer says paid: ${num(o.paid_amount)} · Paid to: ${esc(o.account)}</div>
-    ${o.note ? `<div>${esc(o.note)}</div>` : ""}<div class="row">${o.receipt_url ? `<a class="btn ghost sm" href="${esc(o.receipt_url)}" target="_blank" rel="noopener">Receipt</a>` : ""}${o.status === "disputed" && can("verification.decide") ? `<button class="btn ghost sm" data-mk="resolve" data-id="${esc(o.id)}">Mark resolved</button>` : ""}</div></div>`;
+    ${o.note ? `<div>${esc(o.note)}</div>` : ""}<div class="row">${o.receipt_url ? `<button class="btn ghost sm" data-mk="receipt" data-id="${esc(o.id)}">Receipt</button>` : ""}${o.status === "disputed" && can("verification.decide") ? `<button class="btn ghost sm" data-mk="resolve" data-id="${esc(o.id)}">Mark resolved</button>` : ""}</div></div>`;
   const w = can("settings.write"), decide = can("verification.decide");
   const btn = (act, id, label) => `<button class="btn ghost sm" data-mk="${act}" data-id="${esc(id)}">${label}</button>`;
   const shop = (x) => `<div class="card"><b>${esc(x.name)}</b> (@${esc(x.owner)}) ${flag(x.country)} ${esc(x.state)} · <b>${esc(x.status)}</b>
     <div>${esc(x.about)}</div><div class="muted">CAC: ${esc(x.reg_number || "none")} · Account name: ${esc(x.account_name || "not added yet")}</div>
+    <div class="muted">ID number: ${esc(x.identity.id || "none")} · Phone: ${esc(x.identity.phone || "none")}</div>
     <div class="row">${x.documents.map((k) => `<button class="btn ghost sm" data-mk="doc" data-id="${esc(x.id)}" data-kind="${esc(k)}">View ${esc(k)}</button>`).join("") || '<span class="muted">No documents uploaded</span>'}</div>
     ${x.status === "approved" ? `<div class="muted">Free until ${esc(x.billing.free_until)} · Paid until ${esc(x.billing.paid_until || "-")}${x.billing.due ? " · <b>FEE DUE</b>" : ""}</div>` : ""}
     <div class="muted">Rating ${esc(x.trust.rating)} (${num(x.trust.reviews)}) · Delivered ${num(x.trust.delivered)} to ${num(x.trust.buyers)} buyers${x.trust.has_badge ? " · <b>Verified Business</b>" : ""}</div>
-    ${x.trust.under_review ? `<div><b>UNDER REVIEW</b> ${x.reports.map(esc).join(" | ") || "Order complaint (see orders)"}</div><div class="row">${decide ? btn("clear", x.id, "Clear") + btn("suspend", x.id, "Suspend") + btn("block", x.id, "Block") : ""}</div>` : ""}
+    ${x.trust.under_review || x.reports.length ? `<div><b>${x.trust.under_review ? "UNDER REVIEW" : "REPORTED, not frozen"}</b> ${x.reports.map(esc).join(" | ") || "Order complaint (see orders)"}</div><div class="row">${decide ? btn("clear", x.id, "Clear") + btn("suspend", x.id, "Suspend") + btn("block", x.id, "Block") : ""}</div>` : ""}
     <div class="row">${decide && x.trust.has_badge ? btn("unbadge", x.id, "Remove badge") : decide && x.status === "approved" && x.trust.eligible ? btn("badge", x.id, "Give blue badge") : ""}${decide && x.status !== "approved" ? btn("approve", x.id, "Approve") : ""}${decide && (x.status === "pending" || x.status === "approved") ? btn("reject", x.id, x.status === "approved" ? "Remove shop" : "Reject") : ""}${w && x.status === "approved" ? btn("paid", x.id, "Record 1 month paid") : ""}</div></div>`;
   return `<p>Products: <b>${num(m.products)}</b> · Seller fees recorded: <b>\u20A6${num(m.collected)}</b></p>
     <div class="card"><h3>Seller monthly fee</h3>
     <p><label><input type="checkbox" id="mkOn" ${s.fee_on ? "checked" : ""} ${w ? "" : "disabled"}> Charge sellers</label></p>
     <label for="mkFee">Price per month (naira)</label><input id="mkFee" type="number" min="0" value="${esc(s.monthly_fee)}" ${w ? "" : "disabled"}>
-    <label for="mkFree">Free months after approval</label><input id="mkFree" type="number" min="0" max="60" value="${esc(s.free_months)}" ${w ? "" : "disabled"}>
+    <label for="mkLaunch">App launch date</label><input id="mkLaunch" type="date" value="${esc(s.launch_on || "")}" ${w ? "" : "disabled"}>
+    <label for="mkApp">Months free for all sellers from launch</label><input id="mkApp" type="number" min="0" max="60" value="${esc(s.app_months)}" ${w ? "" : "disabled"}>
+    <label for="mkTrial">Free months for a new seller after approval</label><input id="mkTrial" type="number" min="0" max="12" value="${esc(s.trial_months)}" ${w ? "" : "disabled"}>
     <label for="mkPay">Where sellers pay (bank, account number, name)</label><input id="mkPay" type="text" maxlength="300" value="${esc(s.pay_to)}" ${w ? "" : "disabled"}>
     ${w ? '<div class="row"><button class="btn" data-mk="save">Save fee settings</button></div>' : ""}</div>
+    <div class="card"><h3>Extra features</h3><p><label><input type="checkbox" id="mkDigital" ${ft.digital ? "checked" : ""} ${w ? "" : "disabled"}> Digital products</label></p><p><label><input type="checkbox" id="mkGifts" ${ft.gifts ? "checked" : ""} ${w ? "" : "disabled"}> Gift cards</label></p>${w ? '<div class="row"><button class="btn" data-mk="features">Save switches</button></div>' : ""}</div>
+    <div class="card"><h3>New seller limit</h3><label for="mkLimit">Largest order before 20 deliveries (naira, 0 = no limit)</label><input id="mkLimit" type="number" min="0" value="${esc(m.new_limit)}" ${w ? "" : "disabled"}>${w ? '<div class="row"><button class="btn" data-mk="rules">Save limit</button></div>' : ""}</div>
     <h3>Orders (complaints first)</h3>${orders.map(order).join("") || '<div class="empty">No orders yet.</div>'}
     <h3>Shops (waiting ones first)</h3>${m.shops.map(shop).join("") || '<div class="empty">No shops yet.</div>'}`;
 }
@@ -513,15 +519,25 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   const act = t.dataset.mk, id = encodeURIComponent(t.dataset.id || "");
   try {
+    if (act === "receipt") {
+      const res = await fetch(`/api/v1/admin/market/orders/${id}/receipt`, { headers: { Authorization: "Bearer " + token } });
+      if (!res.ok) throw new ApiError(res.status, "Could not open the receipt.");
+      window.open(URL.createObjectURL(await res.blob()), "_blank", "noopener");
+      return;
+    }
     if (act === "doc") {
       const res = await fetch(`/api/v1/admin/market/shops/${id}/documents/${encodeURIComponent(t.dataset.kind)}`, { headers: { Authorization: "Bearer " + token } });
       if (!res.ok) throw new ApiError(res.status, "Could not open the document.");
       window.open(URL.createObjectURL(await res.blob()), "_blank", "noopener");
       return;
     }
-    if (act === "save") {
+    if (act === "features") {
+      await api("/admin/market/features", { method: "POST", body: { digital: $("mkDigital").checked, gifts: $("mkGifts").checked } });
+    } else if (act === "rules") {
+      await api("/admin/market/rules", { method: "POST", body: { new_limit: Number($("mkLimit").value) } });
+    } else if (act === "save") {
       if (!confirm("Save the seller fee settings?")) return;
-      await api("/admin/market/settings", { method: "POST", body: { fee_on: $("mkOn").checked, monthly_fee: Number($("mkFee").value), free_months: Number($("mkFree").value), pay_to: $("mkPay").value } });
+      await api("/admin/market/settings", { method: "POST", body: { fee_on: $("mkOn").checked, monthly_fee: Number($("mkFee").value), launch_on: $("mkLaunch").value || null, app_months: Number($("mkApp").value), trial_months: Number($("mkTrial").value), pay_to: $("mkPay").value } });
     } else if (act === "paid") {
       if (!confirm("Has this money reached your bank account?")) return;
       await api(`/admin/market/shops/${id}/paid`, { method: "POST", body: { months: 1 } });

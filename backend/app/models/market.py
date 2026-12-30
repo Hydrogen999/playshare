@@ -1,7 +1,7 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -145,3 +145,175 @@ class ShopFollow(Base):
     __tablename__ = "market_follows"
     user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     shop_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+
+class Deal(Base):
+    """A flash sale on one product."""
+    __tablename__ = "market_deals"
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sale_price: Mapped[int] = mapped_column(Integer)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CollectionItem(Base):
+    __tablename__ = "market_collections"
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), index=True)
+
+
+class Coupon(Base):
+    __tablename__ = "market_coupons"
+    shop_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    percent: Mapped[int] = mapped_column(Integer)
+    max_uses: Mapped[int] = mapped_column(Integer)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CouponUse(Base):
+    __tablename__ = "market_coupon_uses"
+    order_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    shop_id: Mapped[str] = mapped_column(String(36), index=True)
+    code: Mapped[str] = mapped_column(String(20))
+    buyer_id: Mapped[str] = mapped_column(String(36))
+
+
+class ShopIdentity(Base):
+    __tablename__ = "market_identities"
+    shop_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id_number: Mapped[str] = mapped_column(String(30))
+    phone: Mapped[str] = mapped_column(String(20))
+
+
+class Blocked(Base):
+    """Details taken from blocked shops, so the person cannot open another one with them."""
+    __tablename__ = "market_blocklist"
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)  # id|phone|account|cac
+    value: Mapped[str] = mapped_column(String(40), primary_key=True)
+    shop_id: Mapped[str] = mapped_column(String(36), index=True)
+
+
+class PodShop(Base):
+    __tablename__ = "market_pod_shops"
+    shop_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+
+class MarketRules(Base):
+    __tablename__ = "market_rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    new_limit: Mapped[int] = mapped_column(Integer, default=20000)  # max order for new sellers, 0 = no limit
+
+
+class Stock(Base):
+    """No row, or quantity None, means unlimited. A release date in the future means pre-order."""
+    __tablename__ = "market_stock"
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    release_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class OrderItem(Base):
+    __tablename__ = "market_order_items"
+    order_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(36))
+    release_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class RestockAlert(Base):
+    __tablename__ = "market_restock_alerts"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+
+class Storefront(Base):
+    __tablename__ = "market_storefronts"
+    shop_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    cover_url: Mapped[str] = mapped_column(String(120))
+
+
+class ProductMedia(Base):
+    """Extra photos and the video. The first photo stays on the product itself."""
+    __tablename__ = "market_media"
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(5))  # image|video
+
+
+class PostProduct(Base):
+    """A product shown with a Buy button on a lifestyle post or a reel."""
+    __tablename__ = "market_post_products"
+    post_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(36))
+
+
+class BuyerRating(Base):
+    __tablename__ = "market_buyer_ratings"
+    order_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    buyer_id: Mapped[str] = mapped_column(String(36), index=True)
+    stars: Mapped[int] = mapped_column(Integer)
+
+
+class Features(Base):
+    """One row. Both stay off until an admin switches them on."""
+    __tablename__ = "market_features"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    digital: Mapped[bool] = mapped_column(Boolean, default=False)
+    gifts: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class DigitalFile(Base):
+    __tablename__ = "market_files"
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    ext: Mapped[str] = mapped_column(String(4))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class GiftProduct(Base):
+    __tablename__ = "market_gift_products"
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
+
+
+class GiftCard(Base):
+    __tablename__ = "market_gift_cards"
+    code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    shop_id: Mapped[str] = mapped_column(String(36))
+    order_id: Mapped[str] = mapped_column(String(36), unique=True)  # the order that bought it
+    balance: Mapped[int] = mapped_column(Integer)
+
+
+class GiftUse(Base):
+    __tablename__ = "market_gift_uses"
+    order_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    code: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[int] = mapped_column(Integer)
+
+
+class Receipt(Base):
+    """Payment receipts live in the database, never on a public link."""
+    __tablename__ = "market_receipts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    uploader_id: Mapped[str] = mapped_column(String(36))
+    order_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    mime: Mapped[str] = mapped_column(String(40))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Sale(Base):
+    """Feeds the seller's monthly total. Only this month and last month are kept."""
+    __tablename__ = "market_sales"
+    order_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    shop_id: Mapped[str] = mapped_column(String(36), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class FeePeriod(Base):
+    """Free for all for `app_months` from launch; after that each new seller gets `trial_months`."""
+    __tablename__ = "market_fee_period"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    launch_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    app_months: Mapped[int] = mapped_column(Integer, default=12)
+    trial_months: Mapped[int] = mapped_column(Integer, default=1)

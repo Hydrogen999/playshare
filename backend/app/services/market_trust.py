@@ -10,8 +10,12 @@ NOTICE = "This seller is under review. Please do not buy or pay for now while we
 
 
 def held_ids(db: Session) -> set[str]:
-    """Shops with an open report or an open order complaint."""
-    reported = db.query(ShopReport.shop_id).filter(ShopReport.open.is_(True))
+    """Shops with an open complaint, or an open report from someone who really bought:
+    they sent a payment or the goods were on the way. Other reports only go to admins."""
+    reported = db.query(ShopReport.shop_id).join(
+        Order, (Order.shop_id == ShopReport.shop_id) & (Order.buyer_id == ShopReport.reporter_id)
+    ).filter(ShopReport.open.is_(True),
+             (Order.paid_amount > 0) | Order.status.in_(("confirmed", "shipped", "received", "disputed")))
     disputed = db.query(Order.shop_id).filter(Order.status == "disputed")
     return {i for (i,) in reported.union(disputed).all()}
 
