@@ -1,7 +1,7 @@
 """Zuno Market, step 1: seller applications, admin approval, product listing and browsing.
 No money passes through Zuno."""
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -15,7 +15,7 @@ from app.models.market import (DigitalFile, Features, GiftProduct, PostProduct, 
 from app.models.life import LifePost
 from app.models.reels import Reel
 from app.models.safety import MediaFile
-from app.models.user import User
+from app.models.user import Profile, User
 from app.services import fcm
 from app.services import market_billing as billing
 from app.services import market_safety as safety
@@ -613,3 +613,25 @@ def post_product(post_id: str, me: User = Depends(get_current_user), db: Session
     found = browse(category="", mine=False, saved="", search="", product=row.product_id, shop="",
                    collection="", me=me, db=db) if row else []
     return {"product": found[0] if found else None}
+
+
+@router.get("/admin/market/growth")
+def admin_growth(ctx: AdminContext = Depends(require_perm("verification.read")), db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    week, month = now - timedelta(days=7), now - timedelta(days=30)
+    orders = db.query(func.count(Order.id))
+    total = orders.scalar()
+    complaints = orders.filter(Order.status.in_(("disputed", "resolved"))).scalar()
+    delivered = db.query(Order).filter(Order.status == "received")
+    return {
+        "users": db.query(func.count(User.id)).scalar(),
+        "new_users_30": db.query(func.count(User.id)).filter(User.created_at >= month).scalar(),
+        "active_7": db.query(func.count(Profile.user_id)).filter(Profile.last_seen >= week).scalar(),
+        "active_30": db.query(func.count(Profile.user_id)).filter(Profile.last_seen >= month).scalar(),
+        "sellers": db.query(func.count(Shop.id)).filter(Shop.status == "approved").scalar(),
+        "badges": db.query(func.count(ShopBadge.shop_id)).scalar(),
+        "buyers": db.query(func.count(func.distinct(Order.buyer_id))).filter(Order.status == "received").scalar(),
+        "delivered": delivered.count(),
+        "sales_value": db.query(func.coalesce(func.sum(Order.total), 0)).filter(Order.status == "received").scalar(),
+        "complaint_rate": round(100 * complaints / total, 1) if total else 0,
+    }

@@ -467,4 +467,6 @@ from app.routers import market_promos as _promos  # noqa: E402
 app.include_router(_promos.router)
 from app.routers import market_digital as _digital  # noqa: E402
 app.include_router(_digital.router)
+from app.routers import market_share as _share  # noqa: E402
+app.include_router(_share.router)
 Base.metadata.create_all(bind=engine, tables=[t for n, t in Base.metadata.tables.items() if n.startswith("market_")])

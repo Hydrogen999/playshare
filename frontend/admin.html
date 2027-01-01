@@ -487,6 +487,8 @@ async function viewMarket() {
   const m = await api("/admin/market/overview"), s = m.settings;
   const orders = await api("/admin/market/orders");
   const ft = await api("/admin/market/features");
+  const g = await api("/admin/market/growth");
+  const growth = [["Users", g.users], ["New users (30 days)", g.new_users_30], ["Active (7 days)", g.active_7], ["Active (30 days)", g.active_30], ["Approved sellers", g.sellers], ["Blue badges", g.badges], ["Buyers with a delivery", g.buyers], ["Delivered orders", g.delivered], ["Delivered sales (\u20A6)", g.sales_value], ["Complaint rate (%)", g.complaint_rate]];
   const order = (o) => `<div class="card"><b>${esc(o.product_name)}</b> x${num(o.quantity)} · \u20A6${num(o.total)} · <b>${esc(o.status)}</b>
     <div>Buyer @${esc(o.buyer)} · Seller @${esc(o.seller)}</div><div class="muted">Buyer says paid: ${num(o.paid_amount)} · Paid to: ${esc(o.account)}</div>
     ${o.note ? `<div>${esc(o.note)}</div>` : ""}<div class="row">${o.receipt_url ? `<button class="btn ghost sm" data-mk="receipt" data-id="${esc(o.id)}">Receipt</button>` : ""}${o.status === "disputed" && can("verification.decide") ? `<button class="btn ghost sm" data-mk="resolve" data-id="${esc(o.id)}">Mark resolved</button>` : ""}</div></div>`;
@@ -509,6 +511,7 @@ async function viewMarket() {
     <label for="mkTrial">Free months for a new seller after approval</label><input id="mkTrial" type="number" min="0" max="12" value="${esc(s.trial_months)}" ${w ? "" : "disabled"}>
     <label for="mkPay">Where sellers pay (bank, account number, name)</label><input id="mkPay" type="text" maxlength="300" value="${esc(s.pay_to)}" ${w ? "" : "disabled"}>
     ${w ? '<div class="row"><button class="btn" data-mk="save">Save fee settings</button></div>' : ""}</div>
+    <div class="card"><h3>Growth numbers</h3>${growth.map(([k, v]) => `<div>${k}: <b>${num(v)}</b></div>`).join("")}</div>
     <div class="card"><h3>Extra features</h3><p><label><input type="checkbox" id="mkDigital" ${ft.digital ? "checked" : ""} ${w ? "" : "disabled"}> Digital products</label></p><p><label><input type="checkbox" id="mkGifts" ${ft.gifts ? "checked" : ""} ${w ? "" : "disabled"}> Gift cards</label></p>${w ? '<div class="row"><button class="btn" data-mk="features">Save switches</button></div>' : ""}</div>
     <div class="card"><h3>New seller limit</h3><label for="mkLimit">Largest order before 20 deliveries (naira, 0 = no limit)</label><input id="mkLimit" type="number" min="0" value="${esc(m.new_limit)}" ${w ? "" : "disabled"}>${w ? '<div class="row"><button class="btn" data-mk="rules">Save limit</button></div>' : ""}</div>
     <h3>Orders (complaints first)</h3>${orders.map(order).join("") || '<div class="empty">No orders yet.</div>'}
