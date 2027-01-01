@@ -469,4 +469,12 @@ from app.routers import market_digital as _digital  # noqa: E402
 app.include_router(_digital.router)
 from app.routers import market_share as _share  # noqa: E402
 app.include_router(_share.router)
+from app.models.google_link import GoogleLink as _GoogleLink  # noqa: E402
+from app.routers import auth_google as _google  # noqa: E402
+app.include_router(_google.router)
+from app.models.play_purchase import PlayPurchase as _Play  # noqa: E402
+from app.routers import market_play as _market_play  # noqa: E402
+app.include_router(_market_play.router)
+Base.metadata.create_all(bind=engine, tables=[_Play.__table__])
+Base.metadata.create_all(bind=engine, tables=[_GoogleLink.__table__])
 Base.metadata.create_all(bind=engine, tables=[t for n, t in Base.metadata.tables.items() if n.startswith("market_")])

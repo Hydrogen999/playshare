@@ -302,8 +302,8 @@ def admin_overview(ctx: AdminContext = Depends(require_perm("verification.read")
 @router.post("/admin/market/settings")
 def admin_settings(data: FeeIn, ctx: AdminContext = Depends(require_perm("settings.write", fresh=True)),
                    db: Session = Depends(get_db)):
-    if data.fee_on and (data.monthly_fee <= 0 or not data.pay_to.strip()):
-        raise HTTPException(400, "Set a price and payment details before switching the fee on.")
+    if data.fee_on and data.monthly_fee <= 0:
+        raise HTTPException(400, "Set a price before switching the fee on.")
     if data.fee_on and not data.launch_on:
         raise HTTPException(400, "Set the app launch date before switching the fee on.")
     cfg = billing.settings_row(db)

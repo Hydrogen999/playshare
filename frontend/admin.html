@@ -509,7 +509,7 @@ async function viewMarket() {
     <label for="mkLaunch">App launch date</label><input id="mkLaunch" type="date" value="${esc(s.launch_on || "")}" ${w ? "" : "disabled"}>
     <label for="mkApp">Months free for all sellers from launch</label><input id="mkApp" type="number" min="0" max="60" value="${esc(s.app_months)}" ${w ? "" : "disabled"}>
     <label for="mkTrial">Free months for a new seller after approval</label><input id="mkTrial" type="number" min="0" max="12" value="${esc(s.trial_months)}" ${w ? "" : "disabled"}>
-    <label for="mkPay">Where sellers pay (bank, account number, name)</label><input id="mkPay" type="text" maxlength="300" value="${esc(s.pay_to)}" ${w ? "" : "disabled"}>
+    <label for="mkPay">Private payment note (not shown in the Android app)</label><input id="mkPay" type="text" maxlength="300" value="${esc(s.pay_to)}" ${w ? "" : "disabled"}>
     ${w ? '<div class="row"><button class="btn" data-mk="save">Save fee settings</button></div>' : ""}</div>
     <div class="card"><h3>Growth numbers</h3>${growth.map(([k, v]) => `<div>${k}: <b>${num(v)}</b></div>`).join("")}</div>
     <div class="card"><h3>Extra features</h3><p><label><input type="checkbox" id="mkDigital" ${ft.digital ? "checked" : ""} ${w ? "" : "disabled"}> Digital products</label></p><p><label><input type="checkbox" id="mkGifts" ${ft.gifts ? "checked" : ""} ${w ? "" : "disabled"}> Gift cards</label></p>${w ? '<div class="row"><button class="btn" data-mk="features">Save switches</button></div>' : ""}</div>
