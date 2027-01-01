@@ -26,6 +26,9 @@ def premium_cents(user, plan_id, db, ip_country=""):
 
 
 def frozen(user, db):
+    from app.models.play_purchase import PlayRefund
+    if db.query(PlayRefund).filter(PlayRefund.user_id == user.id, PlayRefund.cleared == "").first():
+        return True  # a refunded Google Play purchase is waiting for an admin
     names = ops.get("restrictions", db)["frozen_users"].lower().replace("@", "").replace(",", " ").split()
     return (user.username or "").lower() in names
 

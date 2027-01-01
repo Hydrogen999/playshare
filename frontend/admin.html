@@ -487,6 +487,7 @@ async function viewMarket() {
   const m = await api("/admin/market/overview"), s = m.settings;
   const orders = await api("/admin/market/orders");
   const ft = await api("/admin/market/features");
+  const refunds = await api("/pay/play/admin/refunds");
   const g = await api("/admin/market/growth");
   const growth = [["Users", g.users], ["New users (30 days)", g.new_users_30], ["Active (7 days)", g.active_7], ["Active (30 days)", g.active_30], ["Approved sellers", g.sellers], ["Blue badges", g.badges], ["Buyers with a delivery", g.buyers], ["Delivered orders", g.delivered], ["Delivered sales (\u20A6)", g.sales_value], ["Complaint rate (%)", g.complaint_rate]];
   const order = (o) => `<div class="card"><b>${esc(o.product_name)}</b> x${num(o.quantity)} · \u20A6${num(o.total)} · <b>${esc(o.status)}</b>
@@ -497,6 +498,7 @@ async function viewMarket() {
   const shop = (x) => `<div class="card"><b>${esc(x.name)}</b> (@${esc(x.owner)}) ${flag(x.country)} ${esc(x.state)} · <b>${esc(x.status)}</b>
     <div>${esc(x.about)}</div><div class="muted">CAC: ${esc(x.reg_number || "none")} · Account name: ${esc(x.account_name || "not added yet")}</div>
     <div class="muted">ID number: ${esc(x.identity.id || "none")} · Phone: ${esc(x.identity.phone || "none")}</div>
+    <div class="row">${btn("ai", x.id, "AI scam check")}</div><div id="ai-${esc(x.id)}"></div>
     <div class="row">${x.documents.map((k) => `<button class="btn ghost sm" data-mk="doc" data-id="${esc(x.id)}" data-kind="${esc(k)}">View ${esc(k)}</button>`).join("") || '<span class="muted">No documents uploaded</span>'}</div>
     ${x.status === "approved" ? `<div class="muted">Free until ${esc(x.billing.free_until)} · Paid until ${esc(x.billing.paid_until || "-")}${x.billing.due ? " · <b>FEE DUE</b>" : ""}</div>` : ""}
     <div class="muted">Rating ${esc(x.trust.rating)} (${num(x.trust.reviews)}) · Delivered ${num(x.trust.delivered)} to ${num(x.trust.buyers)} buyers${x.trust.has_badge ? " · <b>Verified Business</b>" : ""}</div>
@@ -511,6 +513,7 @@ async function viewMarket() {
     <label for="mkTrial">Free months for a new seller after approval</label><input id="mkTrial" type="number" min="0" max="12" value="${esc(s.trial_months)}" ${w ? "" : "disabled"}>
     <label for="mkPay">Private payment note (not shown in the Android app)</label><input id="mkPay" type="text" maxlength="300" value="${esc(s.pay_to)}" ${w ? "" : "disabled"}>
     ${w ? '<div class="row"><button class="btn" data-mk="save">Save fee settings</button></div>' : ""}</div>
+    <div class="card"><h3>Google Play refunds (account held until cleared)</h3>${refunds.map((x) => `<div>@${esc(x.user)} · ${esc(x.date)} · ${esc(x.taken_back)} ${w ? `<button class="btn ghost sm" data-mk="refundclear" data-id="${esc(x.id)}">Clear hold</button>` : ""}</div>`).join("") || "None"}</div>
     <div class="card"><h3>Growth numbers</h3>${growth.map(([k, v]) => `<div>${k}: <b>${num(v)}</b></div>`).join("")}</div>
     <div class="card"><h3>Extra features</h3><p><label><input type="checkbox" id="mkDigital" ${ft.digital ? "checked" : ""} ${w ? "" : "disabled"}> Digital products</label></p><p><label><input type="checkbox" id="mkGifts" ${ft.gifts ? "checked" : ""} ${w ? "" : "disabled"}> Gift cards</label></p>${w ? '<div class="row"><button class="btn" data-mk="features">Save switches</button></div>' : ""}</div>
     <div class="card"><h3>New seller limit</h3><label for="mkLimit">Largest order before 20 deliveries (naira, 0 = no limit)</label><input id="mkLimit" type="number" min="0" value="${esc(m.new_limit)}" ${w ? "" : "disabled"}>${w ? '<div class="row"><button class="btn" data-mk="rules">Save limit</button></div>' : ""}</div>
@@ -522,6 +525,15 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   const act = t.dataset.mk, id = encodeURIComponent(t.dataset.id || "");
   try {
+    if (act === "ai") {
+      const box = $("ai-" + t.dataset.id);
+      box.textContent = "Checking...";
+      try {
+        const r = await api(`/admin/market/shops/${id}/ai-check`, { method: "POST" });
+        box.innerHTML = `<b>AI risk: ${esc(r.risk)}</b>${r.reasons.map((x) => `<div>- ${esc(x)}</div>`).join("")}<div class="muted">${esc(r.check_next)} This is advice only and can be wrong.</div>`;
+      } catch (err) { box.textContent = ""; throw err; }
+      return;
+    }
     if (act === "receipt") {
       const res = await fetch(`/api/v1/admin/market/orders/${id}/receipt`, { headers: { Authorization: "Bearer " + token } });
       if (!res.ok) throw new ApiError(res.status, "Could not open the receipt.");
@@ -534,7 +546,10 @@ document.addEventListener("click", async (e) => {
       window.open(URL.createObjectURL(await res.blob()), "_blank", "noopener");
       return;
     }
-    if (act === "features") {
+    if (act === "refundclear") {
+      if (!confirm("Have you checked this account, and what it sent to others?")) return;
+      await api(`/pay/play/admin/refunds/${id}/clear`, { method: "POST" });
+    } else if (act === "features") {
       await api("/admin/market/features", { method: "POST", body: { digital: $("mkDigital").checked, gifts: $("mkGifts").checked } });
     } else if (act === "rules") {
       await api("/admin/market/rules", { method: "POST", body: { new_limit: Number($("mkLimit").value) } });

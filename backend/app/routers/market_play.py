@@ -37,19 +37,19 @@ def _session():
     return AuthorizedSession(creds)
 
 
-def _url(token: str) -> str:
+def _url(token: str, product: str) -> str:
     return (f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}"
-            f"/purchases/products/{PRODUCT}/tokens/{quote(token, safe='')}")
+            f"/purchases/products/{product}/tokens/{quote(token, safe='')}")
 
 
-def google_purchase(token: str) -> dict:
-    r = _session().get(_url(token), timeout=20)
+def google_purchase(token: str, product: str = PRODUCT) -> dict:
+    r = _session().get(_url(token, product), timeout=20)
     r.raise_for_status()
     return r.json()
 
 
-def google_consume(token: str) -> None:
-    _session().post(_url(token) + ":consume", timeout=20).raise_for_status()
+def google_consume(token: str, product: str = PRODUCT) -> None:
+    _session().post(_url(token, product) + ":consume", timeout=20).raise_for_status()
 
 
 class TokenIn(BaseModel):

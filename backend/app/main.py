@@ -109,6 +109,8 @@ async def lifespan(app: FastAPI):
     word_task = asyncio.create_task(_word_loop())
     from app.services import daily_challenge
     challenge_task = asyncio.create_task(daily_challenge.loop())
+    from app.services import play_refunds
+    refund_task = asyncio.create_task(play_refunds.loop())  # noqa: F841
     yield
     challenge_task.cancel()
     task.cancel()
@@ -475,6 +477,16 @@ app.include_router(_google.router)
 from app.models.play_purchase import PlayPurchase as _Play  # noqa: E402
 from app.routers import market_play as _market_play  # noqa: E402
 app.include_router(_market_play.router)
+from app.routers import premium_play as _premium_play  # noqa: E402
+app.include_router(_premium_play.router)
+from app.routers import paystack_webhook as _paystack  # noqa: E402
+app.include_router(_paystack.router)
+from app.models.play_purchase import PlayIntent as _Intent  # noqa: E402
+from app.routers import pay_play as _pay_play  # noqa: E402
+app.include_router(_pay_play.router)
+from app.routers import market_ai as _ai  # noqa: E402
+app.include_router(_ai.router)
+Base.metadata.create_all(bind=engine, tables=[_Intent.__table__, Base.metadata.tables["play_refunds"]])
 Base.metadata.create_all(bind=engine, tables=[_Play.__table__])
 Base.metadata.create_all(bind=engine, tables=[_GoogleLink.__table__])
 Base.metadata.create_all(bind=engine, tables=[t for n, t in Base.metadata.tables.items() if n.startswith("market_")])

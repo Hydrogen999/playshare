@@ -53,6 +53,9 @@ def _bank_code(name):
 
 
 def auto(db, user_id):
+    from app.services import payouts_paystack as paystack
+    if paystack.key():
+        return paystack.auto(db, user_id)
     w = db.query(Withdrawal).filter(Withdrawal.user_id == user_id, Withdrawal.status == "pending").first()
     if not w or not settings.FLW_SECRET_KEY or w.amount_cents > ops.get("restrictions", db)["auto_payout_max_cents"]:
         return
@@ -99,8 +102,15 @@ def auto(db, user_id):
 def sync(db):
     """Ask Flutterwave how the sent transfers ended. A failed one returns the money to the creator."""
     from app.services import monetize
-    for t in db.query(PayoutTransfer).filter(PayoutTransfer.status == "sent").limit(50).all():
+    from app.services import payouts_paystack as paystack
+    waiting = db.query(PayoutTransfer).filter(PayoutTransfer.status.in_(("sent", "unknown"))).limit(50).all()
+    for t in waiting:
         try:
+            if t.flw_id == paystack.MARK:
+                paystack.settle(db, t)
+                continue
+            if t.status != "sent":
+                continue
             state = str((_call("GET", f"/transfers/{t.flw_id}").get("data") or {}).get("status", "")).upper()
             if state in ("SUCCESSFUL", "FAILED"):
                 monetize.decide(db, SYSTEM, t.withdrawal_id, "paid" if state == "SUCCESSFUL" else "reject",
