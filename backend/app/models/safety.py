@@ -46,6 +46,16 @@ class UserReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class ReportTriage(Base):
+    """AI's urgency rating for a report. Advice for admins only; it never changes the report."""
+    __tablename__ = "report_triage"
+
+    report_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    severity: Mapped[str] = mapped_column(String(6), nullable=False)      # high | medium | low
+    note: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class UserSafety(Base):
     """Birthday and privacy choices, one row per user (created on first use)."""
     __tablename__ = "user_safety"

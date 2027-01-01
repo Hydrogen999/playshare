@@ -8,10 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
+from app.services import gemini, report_triage
 from app.services.admin_deps import AdminContext, require_perm, require_perm_user
 from app.models.push import DeviceToken, PushSettings
 from app.models.safety import (
-    EmailCode, MediaFile, UserBlock, UserPhoto, UserReport, UserSafety,
+    EmailCode, MediaFile, ReportTriage, UserBlock, UserPhoto, UserReport, UserSafety,
 )
 from app.models.social import (
     ChatGroupMember, DirectMessage, Friendship, MessageReaction, Notification, Status, StatusView,
@@ -143,9 +144,29 @@ def report(data: ReportIn, request: Request, me: User = Depends(get_current_user
 def admin_reports(status: str = "open", limit: int = 50, admin: User = Depends(require_perm_user("reports.read")), db: Session = Depends(get_db)):
     rows = db.query(UserReport).filter(UserReport.status == status).order_by(UserReport.created_at.desc()).limit(min(limit, 200)).all()
     names = {u.id: u.username for u in db.query(User).filter(User.id.in_({x for r in rows for x in (r.reporter_id, r.reported_user_id) if x})).all()} if rows else {}
-    return [{"id": r.id, "target_type": r.target_type, "target_id": r.target_id, "reason": r.reason, "details": r.details,
+    ai = {t.report_id: t for t in db.query(ReportTriage).filter(ReportTriage.report_id.in_([r.id for r in rows])).all()} if rows else {}
+
+    def rank(r):      # urgent first; not yet rated sits above medium so it is not buried
+        if r.reason in report_triage.URGENT:
+            return 0
+        return {"high": 0, "medium": 2, "low": 3}.get(ai[r.id].severity, 1) if r.id in ai else 1
+
+    rows.sort(key=rank)
+    return [{"ai_severity": ai[r.id].severity if r.id in ai else None,
+             "ai_note": ai[r.id].note if r.id in ai else "",
+             "id": r.id, "target_type": r.target_type, "target_id": r.target_id, "reason": r.reason, "details": r.details,
              "reporter": names.get(r.reporter_id), "reported_user_id": r.reported_user_id,
              "reported": names.get(r.reported_user_id), "created_at": r.created_at.isoformat()} for r in rows]
+
+
+@router.post("/admin/reports/triage")
+def admin_triage(ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+    if not gemini.api_key():
+        raise HTTPException(503, "Add GEMINI_API_KEY in Render first.")
+    try:
+        return report_triage.run(db)
+    except gemini.GeminiError:
+        raise HTTPException(502, "Gemini could not sort the reports. Try again.")
 
 
 class ResolveIn(BaseModel):

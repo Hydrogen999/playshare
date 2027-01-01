@@ -64,8 +64,8 @@ class Settings(BaseSettings):
     # into this one environment variable. Empty = pushes are skipped.
     FCM_SERVICE_ACCOUNT_JSON: str = ""
 
-    # AI reply hints in chat (Premium only). Get a key at console.anthropic.com and
-    # put it in the environment. Empty = the feature answers "not available".
+    # AI reply hints in chat (Premium only). Get a Gemini key at aistudio.google.com and
+    # put it in the environment. Empty = the free built-in helper is used.
     AI_MODE: str = "auto"                   # auto | local (free built-in helper only) | llm (paid AI only)
 
     # ---- settings the code reads but config.py did not define (a missing one crashed the route) ----
@@ -82,8 +82,9 @@ class Settings(BaseSettings):
     CONSOLE_SECRET: str = ""
     CONSOLE_ALLOWED_IPS: str = ""       # comma separated; empty = any IP
     CONSOLE_TOKEN_MINUTES: int = 60
-    ANTHROPIC_API_KEY: str = ""
-    AI_MODEL: str = "claude-haiku-5-5"      # small and fast; change here if you prefer another model
+    GEMINI_API_KEY: str = ""
+    GOOGLE_API_KEY: str = ""            # also accepted, in case the key was saved under this name
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"   # small and fast
 
     @property
     def turn_list(self) -> list[str]:

@@ -395,12 +395,13 @@ function drawerApp(a) {
 function viewReports(accounts, reports) {
   const acc = accounts.length ? accounts.map((a) => `<tr data-user="${esc(a.id)}"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div class="un">${esc(a.username)}</div></div></td><td>${flag(a.country)} ${esc(a.country_name || "Not set")}</td><td><span class="badge b-warn">${a.reports} open</span></td><td>${a.is_banned ? '<span class="badge b-ban">BANNED</span>' : '<span class="badge b-free">ACTIVE</span>'}</td><td class="muted">${esc(ago(a.last_report))}</td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">No accounts are being reported.</td></tr>`;
-  const rep = reports.length ? reports.map((r) => `<div class="card" style="margin-bottom:12px"><div class="row"><span class="badge b-warn">${esc(String(r.target_type).toUpperCase())}</span><b>${esc(r.reason)}</b><span class="muted">${esc(r.reporter || "?")} reported ${esc(r.reported || "a deleted account")} · ${esc(ago(r.created_at))}</span></div>
+  const rep = reports.length ? reports.map((r) => `<div class="card" style="margin-bottom:12px"><div class="row"><span class="badge b-warn">${esc(String(r.target_type).toUpperCase())}</span><b>${esc(r.reason)}</b>${r.ai_severity ? `<span class="badge ${r.ai_severity === "high" ? "b-ban" : r.ai_severity === "medium" ? "b-warn" : "b-free"}">AI: ${esc(r.ai_severity.toUpperCase())}</span>` : ""}<span class="muted">${esc(r.reporter || "?")} reported ${esc(r.reported || "a deleted account")} · ${esc(ago(r.created_at))}</span></div>
+      ${r.ai_note ? '<div style="margin:8px 0">AI note: ' + esc(r.ai_note) + "</div>" : ""}
       ${r.details ? '<div style="margin:8px 0" class="muted">' + esc(r.details) + "</div>" : ""}
       <div class="row" style="margin-top:10px">${can("reports.resolve") ? `<button class="btn ghost sm" data-rres="dismiss" data-id="${esc(r.id)}">Dismiss</button><button class="btn warn sm" data-rres="actioned" data-id="${esc(r.id)}">Mark as handled</button>` : ""}${r.reported_user_id && can("users.ban") ? `<button class="btn bad sm" data-rres="ban" data-id="${esc(r.id)}">Ban the account</button>` : ""}</div></div>`).join("")
     : '<div class="card empty">No open reports. All clear.</div>';
   return `<div class="card" style="margin-bottom:16px"><h3>Most reported accounts</h3></div><div class="tablewrap"><table><thead><tr><th>Account</th><th>Country</th><th>Reports</th><th>Status</th><th>Latest</th></tr></thead><tbody>${acc}</tbody></table></div>
-  <h3 style="margin:26px 0 14px">Open reports</h3>${rep}`;
+  <h3 style="margin:26px 0 14px">Open reports</h3>${can("reports.resolve") && reports.length ? '<button class="btn sm" data-aisort="1" style="margin-bottom:12px">Sort with AI</button>' : ""}${rep}`;
 }
 function viewActivity(rows) {
   return `<div class="card"><div class="list">${rows.length ? rows.map((r) => `<div class="it"><span class="badge ${r.action === "ban" ? "b-ban" : "b-ok"}">${esc(r.action.toUpperCase())}</span> <b>${esc(r.admin)}</b> → ${esc(r.target || "-")} <span class="muted">${esc(when(r.at))}</span>${r.details ? '<div class="muted" style="font-size:12.5px">' + esc(r.details) + "</div>" : ""}</div>`).join("") : '<div class="muted">Nothing yet.</div>'}</div></div>`;
@@ -1081,7 +1082,7 @@ async function submitStepUp() {
 function cancelStepUp() { $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.reject(new ApiError(0, "Cancelled.")); }
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
   if (!t) return;
   const d = t.dataset;
   try {
@@ -1117,6 +1118,10 @@ document.addEventListener("click", async (ev) => {
       if (d.act !== "approve" && reason.length < 3) return toast("Please write a reason first.", "bad");
       await api("/verification/admin/applications/" + encodeURIComponent(currentApp.id) + "/" + d.act, { method: "POST", body: { reason } });
       toast("Done", "ok"); closeLayer(); return show("verification");
+    }
+    if (d.aisort) {
+      const x = await api("/safety/admin/reports/triage", { method: "POST" });
+      toast("Rated " + x.rated + (x.left ? ", " + x.left + " left: press again" : ""), "ok"); return show("reports");
     }
     if (d.rres) {
       if (d.rres === "ban" && !confirm("Ban the reported account?")) return;

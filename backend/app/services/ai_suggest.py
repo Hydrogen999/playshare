@@ -106,34 +106,15 @@ def parse_suggestions(raw: str) -> list[str]:
     return out
 
 
-def call_model(prompt: str, *, api_key: str, model: str, timeout: float = 15.0) -> str:
-    import httpx
+def suggest(rows, me_id: str) -> list[str]:
+    """Ideas from Gemini."""
+    from app.services import gemini
 
     try:
-        r = httpx.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": model, "max_tokens": 300, "system": SYSTEM,
-                  "messages": [{"role": "user", "content": prompt}]},
-            timeout=timeout,
-        )
-    except httpx.HTTPError as e:
-        logger.warning("AI request failed: %s", e.__class__.__name__)
-        raise AiUnavailable("network") from e
-    if r.status_code != 200:
-        logger.warning("AI returned HTTP %s", r.status_code)      # never log the chat itself
-        raise AiUnavailable(f"http {r.status_code}")
-    try:
-        parts = r.json().get("content", [])
-        return "".join(p.get("text", "") for p in parts if p.get("type") == "text")
-    except Exception as e:
-        raise AiUnavailable("bad response") from e
-
-
-def suggest(rows, me_id: str, *, api_key: str, model: str) -> list[str]:
-    """Ideas from the paid AI service."""
-    prompt = build_prompt(clean_messages(rows, me_id))
-    return parse_suggestions(call_model(prompt, api_key=api_key, model=model))
+        raw = gemini.generate(SYSTEM, [("user", build_prompt(clean_messages(rows, me_id)))], timeout=15.0)
+    except gemini.GeminiError as e:
+        raise AiUnavailable(str(e)) from e
+    return parse_suggestions(raw)
 
 
 SAFE_DEFAULTS = [
