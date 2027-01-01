@@ -8,7 +8,8 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models.social import ChatGroupMember, DirectMessage
 from app.models.user import User
-from app.services import ai_suggest, gemini
+from app.models.market import Shop, ShopAccount
+from app.services import ai_suggest, gemini, scam_watch
 from app.services.premium import is_premium
 from app.services.ratelimit import hit
 from app.services.safety import is_blocked
@@ -68,6 +69,22 @@ def chat_suggestions(data: SuggestIn, me: User = Depends(get_current_user), db: 
     if not suggestions:
         raise HTTPException(502, "Could not come up with ideas this time. Try again.")
     return {"suggestions": suggestions, "engine": engine}
+
+
+@router.post("/scam-check")
+def scam_check(data: SuggestIn, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Free for everyone, and only for chats where one side runs an approved shop."""
+    shops = db.query(Shop).filter(Shop.owner_id.in_([me.id, data.peer_id]), Shop.status == "approved").all()
+    if data.peer_id == me.id or not shops or not hit(f"scam:{me.id}", 60, 600):
+        return {"warning": None}
+    rows = (db.query(DirectMessage)
+            .filter(DirectMessage.sender_id == data.peer_id, DirectMessage.recipient_id == me.id,
+                    DirectMessage.group_id.is_(None), DirectMessage.deleted_at.is_(None))
+            .order_by(DirectMessage.created_at.desc()).limit(10).all())
+    texts = [r.content[:500] for r in reversed(rows) if r.content and not r.media_url]
+    seller = next((s for s in shops if s.owner_id == data.peer_id), None)
+    account = db.get(ShopAccount, seller.id) if seller else None
+    return {"warning": scam_watch.check(texts, account.number if account else "")}
 
 
 LANGUAGES = {
