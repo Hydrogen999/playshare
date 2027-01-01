@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
+from app.routers import market_chat
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.market import Receipt, Sale, ShopBilling, DigitalFile, GiftCard, GiftProduct, GiftUse, BuyerRating, OrderItem, Stock, PodShop, CouponUse, Order, Product, Review, SavedItem, Shop, ShopAccount
@@ -82,14 +83,8 @@ def _names(db: Session, orders) -> dict:
     return dict(db.query(User.id, User.username).filter(User.id.in_(ids)).all()) if ids else {}
 
 
-async def _deliver(message: dict, sender: str, target: str, text: str, media):
-    await dm_hub.send_to_users([target, sender], message)
-    if not dm_hub.is_online(target):
-        await asyncio.to_thread(_push_dm, sender, target, text, media)
-
-
 def _tell(bg: BackgroundTasks, sender: str, target: str, text: str, media=None):
-    bg.add_task(_deliver, _save_dm(sender, target, text, media, None), sender, target, text, media)
+    bg.add_task(market_chat.deliver, market_chat.save(sender, target, text, media), sender, target, text)
 
 
 @router.get("/market/account")

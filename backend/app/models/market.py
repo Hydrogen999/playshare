@@ -317,3 +317,9 @@ class FeePeriod(Base):
     launch_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     app_months: Mapped[int] = mapped_column(Integer, default=12)
     trial_months: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class MarketDM(Base):
+    """Marks a direct message as market chat, so it never shows in personal chats."""
+    __tablename__ = "market_chat_messages"
+    message_id: Mapped[str] = mapped_column(String(36), primary_key=True)

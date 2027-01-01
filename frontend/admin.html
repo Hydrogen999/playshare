@@ -394,8 +394,19 @@ function drawerApp(a) {
 }
 function viewFlags(list) {
   return list.length ? list.map((f) => `<div class="card" style="margin-bottom:12px"><div class="row"><span class="badge ${f.severity === "high" ? "b-ban" : "b-warn"}">${esc(f.severity.toUpperCase())}</span><b>${esc(f.kind.replace("_", " "))}</b><span class="muted">@${esc(f.sender || "?")} to @${esc(f.recipient || "?")} · ${esc(ago(f.created_at))}</span></div>
-    <div class="row" style="margin-top:10px"><button class="btn sm" data-flagopen="${esc(f.id)}">View messages</button><button class="btn ghost sm" data-user="${esc(f.sender_id)}">Open sender account</button><button class="btn ghost sm" data-flagclose="${esc(f.id)}">Close flag</button></div><div id="flag-${esc(f.id)}"></div></div>`).join("")
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-flagopen="${esc(f.id)}">View messages</button><button class="btn ghost sm" data-user="${esc(f.sender_id)}">Open sender account</button><button class="btn warn sm" data-flagclose="${esc(f.id)}" data-real="true">Confirm real</button><button class="btn ghost sm" data-flagclose="${esc(f.id)}" data-real="false">False alarm</button></div><div id="flag-${esc(f.id)}"></div></div>`).join("")
     : '<div class="card empty">No flagged chats.</div>';
+}
+function viewNumbers(n) {
+  const card = (t, v, sub) => `<div class="card" style="margin-bottom:12px"><h3>${t}</h3><div style="font-size:28px;font-weight:800">${v}</div><div class="muted">${sub || ""}</div></div>`;
+  return `<div class="muted" style="margin-bottom:12px">Last ${num(n.days)} days</div>`
+    + card("Chats flagged", num(n.flags), num(n.waiting) + " waiting for review. " + Object.entries(n.by_kind).map(([k, v]) => esc(k.replace("_", " ")) + ": " + num(v)).join(", "))
+    + card("Confirmed real", num(n.real), num(n.false_alarms) + " false alarms")
+    + card("Flags that were correct", n.correct_percent === null ? "-" : n.correct_percent + "%", "Of reviewed flags. It does not show how many scams were missed.")
+    + card("User reports", num(n.reports))
+    + card("Active users", num(n.active_users), num(n.came_back) + " came back on another day")
+    + card("Approved shops", num(n.approved_shops), "All time")
+    + card("Completed orders", num(n.completed_orders));
 }
 function viewReports(accounts, reports) {
   const acc = accounts.length ? accounts.map((a) => `<tr data-user="${esc(a.id)}"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div class="un">${esc(a.username)}</div></div></td><td>${flag(a.country)} ${esc(a.country_name || "Not set")}</td><td><span class="badge b-warn">${a.reports} open</span></td><td>${a.is_banned ? '<span class="badge b-ban">BANNED</span>' : '<span class="badge b-free">ACTIVE</span>'}</td><td class="muted">${esc(ago(a.last_report))}</td></tr>`).join("")
@@ -461,6 +472,7 @@ const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users",
   ["market", "Zuno Market", "\u{1F6D2}", "verification.read"],
   ["reports", "Reports", "\u{1F6A9}", "reports.read"],
   ["flags", "Safety flags", "\u{1F6A8}", "chats.review"],
+  ["numbers", "Safety numbers", "\u{1F4CF}", "overview.read"],
   ["growth", "Growth", "\u{1F4C8}", "overview.read"],
   ["challenge", "Daily Challenge", "\u{1F3C6}", "content.read"],
   ["communities", "Communities", "\u{1F46A}", "content.read"],
@@ -638,6 +650,7 @@ async function show(p) {
       const [a, r] = await Promise.all([api("/admin/reported-accounts"), api("/safety/admin/reports?status=open&limit=100")]);
       $("view").innerHTML = viewReports(a, r);
     } else if (p === "flags") { $("view").innerHTML = viewFlags(await api("/safety/admin/flags"));
+    } else if (p === "numbers") { $("view").innerHTML = viewNumbers(await api("/safety/admin/numbers"));
     } else if (p === "levels") { $("view").innerHTML = await viewLevels();
     } else if (p === "growth") { $("view").innerHTML = await viewGrowth();
     } else if (p === "challenge") { $("view").innerHTML = await viewDailyChallenge();
@@ -1131,8 +1144,8 @@ document.addEventListener("click", async (ev) => {
       $("flag-" + d.flagopen).innerHTML = '<div style="margin-top:10px"><b>Flagged:</b> ' + esc(c.excerpt) + "</div>" + c.messages.map((m) => `<div class="${m.flagged ? "" : "muted"}" style="margin-top:6px"><b>${m.from_sender ? "Sender" : "Other"}:</b> ${esc(m.text)}</div>`).join(""); return;
     }
     if (d.flagclose) {
-      await api("/safety/admin/flags/" + encodeURIComponent(d.flagclose) + "/close", { method: "POST" });
-      toast("Flag closed", "ok"); return show("flags");
+      await api("/safety/admin/flags/" + encodeURIComponent(d.flagclose) + "/close?real=" + d.real, { method: "POST" });
+      toast("Saved", "ok"); return show("flags");
     }
     if (d.aisort) {
       const x = await api("/safety/admin/reports/triage", { method: "POST" });

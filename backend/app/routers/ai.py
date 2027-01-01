@@ -8,7 +8,8 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models.social import ChatGroupMember, DirectMessage
 from app.models.user import User
-from app.models.market import Shop, ShopAccount
+from app.models.market import MarketDM, Shop, ShopAccount
+from sqlalchemy import select
 from app.services import ai_suggest, gemini, scam_watch
 from app.services.premium import is_premium
 from app.services.ratelimit import hit
@@ -45,6 +46,7 @@ def chat_suggestions(data: SuggestIn, me: User = Depends(get_current_user), db: 
             ),
             DirectMessage.group_id.is_(None),
             DirectMessage.deleted_at.is_(None),
+            ~DirectMessage.id.in_(select(MarketDM.message_id)),
         )
         .order_by(DirectMessage.created_at.desc())
         .limit(30)

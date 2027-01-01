@@ -1,12 +1,15 @@
 import secrets
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.engagement import UserDay
+from app.models.market import Order, Shop
 from app.deps import get_current_user
 from app.services import admin_auth, gemini, report_triage
 from app.services.admin_deps import AdminContext, require_perm, require_perm_user
@@ -200,12 +203,34 @@ def admin_open_flag(flag_id: str, ctx: AdminContext = Depends(require_perm("chat
         {"from_sender": m.sender_id == f.sender_id, "text": m.content or "[media]", "flagged": m.id == f.message_id} for m in rows]}
 
 
+@router.get("/admin/numbers")
+def safety_numbers(days: int = 30, ctx: AdminContext = Depends(require_perm("overview.read")), db: Session = Depends(get_db)):
+    """Totals only, safe to show in a pitch: no names and no message text."""
+    days = max(1, min(days, 365))
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    flags = db.query(SafetyFlag.status, SafetyFlag.kind).filter(SafetyFlag.created_at >= since).all()
+    by = Counter(s for s, _ in flags)
+    reviewed = by["real"] + by["false"]
+    active = (db.query(UserDay.user_id, func.count(UserDay.day))
+              .filter(UserDay.day >= since.strftime("%Y-%m-%d")).group_by(UserDay.user_id).all())
+    return {
+        "days": days, "flags": len(flags), "waiting": by["open"], "real": by["real"], "false_alarms": by["false"],
+        "correct_percent": round(100 * by["real"] / reviewed) if reviewed else None,
+        "by_kind": dict(Counter(k for _, k in flags)),
+        "reports": db.query(UserReport).filter(UserReport.created_at >= since).count(),
+        "active_users": len(active), "came_back": sum(1 for _, n in active if n > 1),
+        "approved_shops": db.query(Shop).filter(Shop.status == "approved").count(),
+        "completed_orders": db.query(Order).filter(Order.status == "received", Order.created_at >= since).count(),
+    }
+
+
 @router.post("/admin/flags/{flag_id}/close")
-def admin_close_flag(flag_id: str, ctx: AdminContext = Depends(require_perm("chats.review")), db: Session = Depends(get_db)):
+def admin_close_flag(flag_id: str, real: bool, ctx: AdminContext = Depends(require_perm("chats.review")), db: Session = Depends(get_db)):
     f = db.get(SafetyFlag, flag_id)
     if not f:
         raise HTTPException(404, "Flag not found.")
-    f.status = "closed"
+    f.status = "real" if real else "false"
     db.commit()
     admin_auth.log_event(db, "flag_closed", user_id=ctx.user.id, ok=True, detail=f"flag {f.id}")
     return {"ok": True}

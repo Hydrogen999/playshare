@@ -6,6 +6,8 @@ import re
 import time
 from datetime import datetime, timezone
 
+from sqlalchemy import select
+from app.models.market import MarketDM
 from app.models.social import ChatGroupMember, DirectMessage, Notification, MessageReaction
 from sqlalchemy import func
 
@@ -334,6 +336,7 @@ def _mark_seen(reader_id, sender_id):
         db.query(DirectMessage).filter(
             DirectMessage.sender_id == sender_id,
             DirectMessage.recipient_id == reader_id,
+            ~DirectMessage.id.in_(select(MarketDM.message_id)),
             DirectMessage.read_at.is_(None),
         ).update({"read_at": func.now()}, synchronize_session=False)
         db.commit()

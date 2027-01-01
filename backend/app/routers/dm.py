@@ -8,6 +8,8 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models.social import DirectMessage, Notification, Friendship
 from app.models.user import User
+from sqlalchemy import select
+from app.models.market import MarketDM
 from app.schemas.social import ConversationOut, DMOut, SendDMIn
 from app.services.media import BadMedia, MAX_ANY, save_media
 from app.services import reel_streaks
@@ -44,7 +46,8 @@ def list_conversations(me: User = Depends(get_current_user), db: Session = Depen
         db.query(DirectMessage)
         .filter(
             or_(DirectMessage.sender_id == me.id, DirectMessage.recipient_id == me.id),
-            DirectMessage.group_id.is_(None) 
+            DirectMessage.group_id.is_(None),
+            ~DirectMessage.id.in_(select(MarketDM.message_id)),
         )
         .order_by(DirectMessage.created_at.desc())
         .all()
@@ -67,6 +70,7 @@ def list_conversations(me: User = Depends(get_current_user), db: Session = Depen
             DirectMessage.sender_id == other,
             DirectMessage.recipient_id == me.id,
             DirectMessage.read_at.is_(None),
+            ~DirectMessage.id.in_(select(MarketDM.message_id)),
         ).count()
         
         convos.append(ConversationOut(
@@ -117,7 +121,8 @@ def get_conversation(user_id: str, limit: int = 100, me: User = Depends(get_curr
                 and_(DirectMessage.sender_id == user_id, DirectMessage.recipient_id == me.id),
             ),
             DirectMessage.group_id.is_(None),
-            DirectMessage.created_at >= cutoff 
+            DirectMessage.created_at >= cutoff,
+            ~DirectMessage.id.in_(select(MarketDM.message_id)),
         )
         .order_by(DirectMessage.created_at.asc())
         .limit(min(limit, 500))
