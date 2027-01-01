@@ -56,6 +56,21 @@ class ReportTriage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class SafetyFlag(Base):
+    """A private message the automatic check thinks an admin should look at."""
+    __tablename__ = "safety_flags"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    sender_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    recipient_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    message_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    excerpt: Mapped[str] = mapped_column(String(500), nullable=False)   # kept even if the message disappears
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)       # threat | private_info | scam
+    severity: Mapped[str] = mapped_column(String(6), nullable=False)    # high | medium
+    status: Mapped[str] = mapped_column(String(8), default="open", index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class UserSafety(Base):
     """Birthday and privacy choices, one row per user (created on first use)."""
     __tablename__ = "user_safety"

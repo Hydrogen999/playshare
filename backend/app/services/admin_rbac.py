@@ -16,6 +16,7 @@ PERMS = {
     "users.read_sensitive": "See email addresses and IP addresses",
     "users.ban": "Ban and unban accounts",
     "reports.read": "See reports",
+    "chats.review": "Read chats flagged by the safety check (needs a fresh 2FA code)",
     "reports.resolve": "Handle reports",
     "verification.read": "See verification requests",
     "verification.decide": "Approve or reject verification requests",
@@ -49,7 +50,7 @@ PERMS = {
 _ALL = set(PERMS)
 MATRIX: dict[str, set[str]] = {
     "super_admin": _ALL,
-    "admin": {"overview.read", "users.read", "users.read_sensitive", "users.ban", "reports.read", "reports.resolve",
+    "admin": {"overview.read", "users.read", "users.read_sensitive", "users.ban", "reports.read", "reports.resolve", "chats.review",
               "verification.read", "verification.decide", "verification.grant", "security.read", "audit.read", "ads.manage", "sessions.own",
               "content.read", "content.moderate", "settings.read", "settings.write", "partners.read", "partners.grant", "announce.read", "announce.send",
               "health.read", "health.manage", "payments.read", "payments.refund", "payouts.read", "payouts.manage", "discovery.read", "discovery.manage", "users.sanction"},

@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.services import gemini, report_triage
+from app.services import admin_auth, gemini, report_triage
 from app.services.admin_deps import AdminContext, require_perm, require_perm_user
 from app.models.push import DeviceToken, PushSettings
 from app.models.safety import (
-    EmailCode, MediaFile, ReportTriage, UserBlock, UserPhoto, UserReport, UserSafety,
+    EmailCode, MediaFile, ReportTriage, SafetyFlag, UserBlock, UserPhoto, UserReport, UserSafety,
 )
 from app.models.social import (
     ChatGroupMember, DirectMessage, Friendship, MessageReaction, Notification, Status, StatusView,
@@ -167,6 +167,48 @@ def admin_triage(ctx: AdminContext = Depends(require_perm("reports.resolve")), d
         return report_triage.run(db)
     except gemini.GeminiError:
         raise HTTPException(502, "Gemini could not sort the reports. Try again.")
+
+
+@router.get("/admin/flags")
+def admin_flags(ctx: AdminContext = Depends(require_perm("chats.review")), db: Session = Depends(get_db)):
+    """The list shows who and what kind only. Message text needs opening a flag."""
+    rows = db.query(SafetyFlag).filter(SafetyFlag.status == "open").order_by(SafetyFlag.severity, SafetyFlag.created_at.desc()).limit(100).all()
+    ids = {x for f in rows for x in (f.sender_id, f.recipient_id)}
+    names = {u.id: u.username for u in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    return [{"id": f.id, "kind": f.kind, "severity": f.severity, "sender_id": f.sender_id,
+             "sender": names.get(f.sender_id), "recipient": names.get(f.recipient_id),
+             "created_at": f.created_at.isoformat()} for f in rows]
+
+
+@router.post("/admin/flags/{flag_id}/open")
+def admin_open_flag(flag_id: str, ctx: AdminContext = Depends(require_perm("chats.review")), db: Session = Depends(get_db)):
+    ctx.require_fresh()
+    f = db.get(SafetyFlag, flag_id)
+    if not f:
+        raise HTTPException(404, "Flag not found.")
+    pair = or_((DirectMessage.sender_id == f.sender_id) & (DirectMessage.recipient_id == f.recipient_id),
+               (DirectMessage.sender_id == f.recipient_id) & (DirectMessage.recipient_id == f.sender_id))
+    base = db.query(DirectMessage).filter(pair, DirectMessage.group_id.is_(None))
+    hit_msg = db.get(DirectMessage, f.message_id)
+    rows = []
+    if hit_msg:       # only the messages around the flagged one, not the whole history
+        before = base.filter(DirectMessage.created_at <= hit_msg.created_at).order_by(DirectMessage.created_at.desc()).limit(11).all()
+        after = base.filter(DirectMessage.created_at > hit_msg.created_at).order_by(DirectMessage.created_at).limit(10).all()
+        rows = before[::-1] + after
+    admin_auth.log_event(db, "flagged_chat_viewed", user_id=ctx.user.id, ok=True, detail=f"flag {f.id}")
+    return {"excerpt": f.excerpt, "messages": [
+        {"from_sender": m.sender_id == f.sender_id, "text": m.content or "[media]", "flagged": m.id == f.message_id} for m in rows]}
+
+
+@router.post("/admin/flags/{flag_id}/close")
+def admin_close_flag(flag_id: str, ctx: AdminContext = Depends(require_perm("chats.review")), db: Session = Depends(get_db)):
+    f = db.get(SafetyFlag, flag_id)
+    if not f:
+        raise HTTPException(404, "Flag not found.")
+    f.status = "closed"
+    db.commit()
+    admin_auth.log_event(db, "flag_closed", user_id=ctx.user.id, ok=True, detail=f"flag {f.id}")
+    return {"ok": True}
 
 
 class ResolveIn(BaseModel):

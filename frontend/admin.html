@@ -392,6 +392,11 @@ function drawerApp(a) {
   <div class="sec"><h3>Decision history</h3><div class="list">${hist}</div></div>
   ${acts ? `<div class="sec"><label for="reason">Reason (required to reject or ask for more info; the user will see it)</label><textarea id="reason" rows="3" maxlength="500"></textarea><div class="row" style="margin-top:12px">${acts}</div></div>` : ""}`;
 }
+function viewFlags(list) {
+  return list.length ? list.map((f) => `<div class="card" style="margin-bottom:12px"><div class="row"><span class="badge ${f.severity === "high" ? "b-ban" : "b-warn"}">${esc(f.severity.toUpperCase())}</span><b>${esc(f.kind.replace("_", " "))}</b><span class="muted">@${esc(f.sender || "?")} to @${esc(f.recipient || "?")} · ${esc(ago(f.created_at))}</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-flagopen="${esc(f.id)}">View messages</button><button class="btn ghost sm" data-user="${esc(f.sender_id)}">Open sender account</button><button class="btn ghost sm" data-flagclose="${esc(f.id)}">Close flag</button></div><div id="flag-${esc(f.id)}"></div></div>`).join("")
+    : '<div class="card empty">No flagged chats.</div>';
+}
 function viewReports(accounts, reports) {
   const acc = accounts.length ? accounts.map((a) => `<tr data-user="${esc(a.id)}"><td><div class="ucell"><div class="av">${initial(a.username)}</div><div class="un">${esc(a.username)}</div></div></td><td>${flag(a.country)} ${esc(a.country_name || "Not set")}</td><td><span class="badge b-warn">${a.reports} open</span></td><td>${a.is_banned ? '<span class="badge b-ban">BANNED</span>' : '<span class="badge b-free">ACTIVE</span>'}</td><td class="muted">${esc(ago(a.last_report))}</td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">No accounts are being reported.</td></tr>`;
@@ -455,6 +460,7 @@ function stepModal(msg) {
 const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users", "Users", "\u{1F465}", "users.read"], ["verification", "Verification", "\u2705", "verification.read"],
   ["market", "Zuno Market", "\u{1F6D2}", "verification.read"],
   ["reports", "Reports", "\u{1F6A9}", "reports.read"],
+  ["flags", "Safety flags", "\u{1F6A8}", "chats.review"],
   ["growth", "Growth", "\u{1F4C8}", "overview.read"],
   ["challenge", "Daily Challenge", "\u{1F3C6}", "content.read"],
   ["communities", "Communities", "\u{1F46A}", "content.read"],
@@ -619,7 +625,7 @@ async function show(p) {
   page = p; $("title").textContent = PAGES.find((x) => x[0] === p)[1]; buildNav(); $("side").classList.remove("open"); loading();
   try {
     if (p === "overview") {
-      const o = await api("/admin/overview"); pill = { verification: o.queues.pending_verification, reports: o.queues.open_reports }; buildNav();
+      const o = await api("/admin/overview"); pill = { verification: o.queues.pending_verification, reports: o.queues.open_reports }; if (can("chats.review")) pill.flags = (await api("/safety/admin/flags")).length; buildNav();
       $("view").innerHTML = viewOverview(o);
     } else if (p === "users" || p === "banned") {
       if (p === "banned") usersState = { q: "", filter: "banned", page: 1 };
@@ -631,6 +637,7 @@ async function show(p) {
     } else if (p === "reports") {
       const [a, r] = await Promise.all([api("/admin/reported-accounts"), api("/safety/admin/reports?status=open&limit=100")]);
       $("view").innerHTML = viewReports(a, r);
+    } else if (p === "flags") { $("view").innerHTML = viewFlags(await api("/safety/admin/flags"));
     } else if (p === "levels") { $("view").innerHTML = await viewLevels();
     } else if (p === "growth") { $("view").innerHTML = await viewGrowth();
     } else if (p === "challenge") { $("view").innerHTML = await viewDailyChallenge();
@@ -1082,7 +1089,7 @@ async function submitStepUp() {
 function cancelStepUp() { $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.reject(new ApiError(0, "Cancelled.")); }
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-flagopen],[data-flagclose],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
   if (!t) return;
   const d = t.dataset;
   try {
@@ -1118,6 +1125,14 @@ document.addEventListener("click", async (ev) => {
       if (d.act !== "approve" && reason.length < 3) return toast("Please write a reason first.", "bad");
       await api("/verification/admin/applications/" + encodeURIComponent(currentApp.id) + "/" + d.act, { method: "POST", body: { reason } });
       toast("Done", "ok"); closeLayer(); return show("verification");
+    }
+    if (d.flagopen) {
+      const c = await api("/safety/admin/flags/" + encodeURIComponent(d.flagopen) + "/open", { method: "POST" });
+      $("flag-" + d.flagopen).innerHTML = '<div style="margin-top:10px"><b>Flagged:</b> ' + esc(c.excerpt) + "</div>" + c.messages.map((m) => `<div class="${m.flagged ? "" : "muted"}" style="margin-top:6px"><b>${m.from_sender ? "Sender" : "Other"}:</b> ${esc(m.text)}</div>`).join(""); return;
+    }
+    if (d.flagclose) {
+      await api("/safety/admin/flags/" + encodeURIComponent(d.flagclose) + "/close", { method: "POST" });
+      toast("Flag closed", "ok"); return show("flags");
     }
     if (d.aisort) {
       const x = await api("/safety/admin/reports/triage", { method: "POST" });
