@@ -323,3 +323,24 @@ class MarketDM(Base):
     """Marks a direct message as market chat, so it never shows in personal chats."""
     __tablename__ = "market_chat_messages"
     message_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+
+class CountryLock(Base):
+    """The country Zuno detected for a user. The user cannot edit it."""
+    __tablename__ = "market_country_locks"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    country: Mapped[str] = mapped_column(String(2), nullable=False)
+    changed_on: Mapped[str] = mapped_column(String(10), nullable=False)
+
+
+class BuyerState(Base):
+    __tablename__ = "market_buyer_states"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    state: Mapped[str] = mapped_column(String(60), nullable=False)
+
+
+class TradeRules(Base):
+    """One row: lines like 'AFRICA > ASIA' (buyers on the left cannot shop from sellers on the right)."""
+    __tablename__ = "market_trade_rules"
+    id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    text: Mapped[str] = mapped_column(String(4000), default="", nullable=False)

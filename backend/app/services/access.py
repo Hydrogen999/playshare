@@ -16,6 +16,8 @@ def record(db, user_id, request):
     country = h.get("cf-ipcountry", "").upper()[:2]
     country = "" if country in ("XX", "T1") else country
     device = h.get("user-agent", "")[:200]
+    from app.services.geo_rules import lock_country
+    lock_country(db, user_id, country)
     money = request.method == "POST" and any(p in request.url.path for p in MONEY)
     if not money:      # ordinary browsing: one row per network and device per day
         seen = db.query(AccessEvent.id).filter(AccessEvent.user_id == user_id, AccessEvent.ip == ip,

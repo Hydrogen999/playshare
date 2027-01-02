@@ -10,6 +10,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.routers import market_chat
+from app.services import geo_rules
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.market import Receipt, Sale, ShopBilling, DigitalFile, GiftCard, GiftProduct, GiftUse, BuyerRating, OrderItem, Stock, PodShop, CouponUse, Order, Product, Review, SavedItem, Shop, ShopAccount
@@ -178,6 +179,8 @@ def _place(data: OrderIn, bg: BackgroundTasks, me: User, db: Session):
     why = check_interaction(db, me.id, s.owner_id, "message")
     if why:
         raise HTTPException(403, why)
+    if not geo_rules.can_see(db, (me.profile.country if me.profile else "") or "", s):
+        raise HTTPException(403, "This seller does not sell to your country.")
     a = db.get(ShopAccount, s.id)
     virtual = db.get(DigitalFile, p.id) is not None
     gift = db.get(GiftProduct, p.id)
@@ -251,6 +254,8 @@ def mine(peer: str = "", me: User = Depends(get_current_user), db: Session = Dep
     judged = {i for (i,) in db.query(BuyerRating.order_id).filter(BuyerRating.order_id.in_(ids))}
     records = {i: buyer_record(db, i) for i in {o.buyer_id for o in orders if o.seller_id == me.id}}
     products = dict(db.query(OrderItem.order_id, OrderItem.product_id).filter(OrderItem.order_id.in_(ids)).all())
+    pictures = {p.id: (p.image_url, s.country) for p, s in db.query(Product, Shop)
+                .join(Shop, Shop.id == Product.shop_id).filter(Product.id.in_(list(products.values())))}
     files = {i for (i,) in db.query(DigitalFile.product_id)}
     gift_products = {i for (i,) in db.query(GiftProduct.product_id)}
     cards = {c.order_id: c for c in db.query(GiftCard).filter(GiftCard.order_id.in_(ids))}
@@ -261,7 +266,8 @@ def mine(peer: str = "", me: User = Depends(get_current_user), db: Session = Dep
         if pid in files or pid in gift_products:
             out["actions"] = [a for a in out["actions"] if a != "ship"]
         card = cards.get(o.id) if o.buyer_id == me.id else None
-        return {**out, "file": o.buyer_id == me.id and pid in files and o.status in ("confirmed", "received", "disputed"),
+        image, country = pictures.get(pid, ("", "NG"))
+        return {**out, "image_url": image, "country": country, "file": o.buyer_id == me.id and pid in files and o.status in ("confirmed", "received", "disputed"),
                 "gift_code": f"{card.code} · balance {card.balance:,}" if card else ""}
 
     return [{**extras(o),

@@ -473,6 +473,7 @@ const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users",
   ["reports", "Reports", "\u{1F6A9}", "reports.read"],
   ["flags", "Safety flags", "\u{1F6A8}", "chats.review"],
   ["numbers", "Safety numbers", "\u{1F4CF}", "overview.read"],
+  ["trade", "Country rules", "\u{1F30D}", "reports.resolve"],
   ["growth", "Growth", "\u{1F4C8}", "overview.read"],
   ["challenge", "Daily Challenge", "\u{1F3C6}", "content.read"],
   ["communities", "Communities", "\u{1F46A}", "content.read"],
@@ -651,6 +652,8 @@ async function show(p) {
       $("view").innerHTML = viewReports(a, r);
     } else if (p === "flags") { $("view").innerHTML = viewFlags(await api("/safety/admin/flags"));
     } else if (p === "numbers") { $("view").innerHTML = viewNumbers(await api("/safety/admin/numbers"));
+    } else if (p === "trade") { const r = await api("/admin/market/trade-rules");
+      $("view").innerHTML = '<div class="card"><p class="muted">One rule per line: buyers &gt; sellers. Use AFRICA, ASIA or a 2-letter country code. Example: GH &gt; CN</p><textarea id="tradeText" rows="8" style="width:100%">' + esc(r.text) + '</textarea><button class="btn sm" data-tradesave="1" style="margin-top:10px">Save rules</button></div>';
     } else if (p === "levels") { $("view").innerHTML = await viewLevels();
     } else if (p === "growth") { $("view").innerHTML = await viewGrowth();
     } else if (p === "challenge") { $("view").innerHTML = await viewDailyChallenge();
@@ -1102,7 +1105,7 @@ async function submitStepUp() {
 function cancelStepUp() { $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.reject(new ApiError(0, "Cancelled.")); }
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-flagopen],[data-flagclose],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-tradesave],[data-flagopen],[data-flagclose],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
   if (!t) return;
   const d = t.dataset;
   try {
@@ -1146,6 +1149,10 @@ document.addEventListener("click", async (ev) => {
     if (d.flagclose) {
       await api("/safety/admin/flags/" + encodeURIComponent(d.flagclose) + "/close?real=" + d.real, { method: "POST" });
       toast("Saved", "ok"); return show("flags");
+    }
+    if (d.tradesave) {
+      await api("/admin/market/trade-rules", { method: "POST", body: { text: $("tradeText").value } });
+      return toast("Saved", "ok");
     }
     if (d.aisort) {
       const x = await api("/safety/admin/reports/triage", { method: "POST" });

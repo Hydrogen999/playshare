@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
+from app.models.market import BuyerState, TradeRules
+from app.services import geo_rules
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.market import (DigitalFile, Features, GiftProduct, PostProduct, ProductMedia, OrderItem, Storefront, RestockAlert, Stock, CollectionItem, PodShop, ShopIdentity, MarketPayment, Order, Product, Review, Shop, ShopBadge, ShopBilling,
@@ -154,6 +156,44 @@ def delete_product(product_id: str, me: User = Depends(get_current_user), db: Se
     return {"ok": True}
 
 
+class StateIn(BaseModel):
+    state: str = Field(min_length=2, max_length=60)
+
+
+@router.get("/market/where")
+def where(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.get(BuyerState, me.id)
+    return {"country": _country(me), "state": row.state if row else ""}
+
+
+@router.post("/market/where")
+def set_where(data: StateIn, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.merge(BuyerState(user_id=me.id, state=data.state.strip()))
+    db.commit()
+    return {"ok": True}
+
+
+class RulesIn(BaseModel):
+    text: str = Field("", max_length=4000)
+
+
+@router.get("/admin/market/trade-rules")
+def get_rules(ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+    return {"text": geo_rules.rules_text(db)}
+
+
+@router.post("/admin/market/trade-rules")
+def set_rules(data: RulesIn, ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+    ctx.require_fresh()
+    try:
+        geo_rules.parse(data.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.merge(TradeRules(id="main", text=data.text.strip()))
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/market/products")
 def browse(category: str = "", mine: bool = False, saved: str = "", search: str = "", product: str = "", shop: str = "", collection: str = "", me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     q = (db.query(Product, Shop, User.username)
@@ -199,7 +239,13 @@ def browse(category: str = "", mine: bool = False, saved: str = "", search: str 
     hidden = blocked_ids(db, me.id)
     if hidden:
         q = q.filter(Shop.owner_id.notin_(hidden))
-    local_first = case((Shop.country == _country(me), 0), else_=1)
+    if not mine:
+        closed = geo_rules.hidden_shop_ids(db, me.id, _country(me))
+        if closed:
+            q = q.filter(Shop.id.notin_(closed))
+    home = db.get(BuyerState, me.id)
+    near = func.lower(Shop.state) == (home.state.lower() if home else "")
+    local_first = case(((Shop.country == _country(me)) & near, 0), (Shop.country == _country(me), 1), else_=2)
     rows = q.order_by(local_first, Product.created_at.desc()).limit(100).all()
     held = trust.held_ids(db)
     info = {i: trust.summary(db, i, held) for i in {s.id for _, s, _ in rows}}
@@ -513,6 +559,8 @@ def storefront(shop_id: str, me: User = Depends(get_current_user), db: Session =
     hidden = bool(s) and not mine and (s.id in billing.overdue_shop_ids(db) or s.owner_id in blocked_ids(db, me.id))
     if not s or s.status != "approved" or not owner or owner.is_banned or hidden:
         raise HTTPException(404, "This store is not available.")
+    if not mine and not geo_rules.can_see(db, _country(me), s):
+        raise HTTPException(404, "This store is not available in your country.")
     collections = [n for (n,) in db.query(CollectionItem.name).join(Product, Product.id == CollectionItem.product_id)
                    .filter(Product.shop_id == s.id).distinct().order_by(CollectionItem.name)]
     front = db.get(Storefront, s.id)

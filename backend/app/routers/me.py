@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.avatars import is_valid_avatar
 from app.countries import is_valid_country
+from app.models.market import CountryLock
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.user import User
@@ -39,6 +40,9 @@ def update_profile(
         c = data.country.strip().upper()
         if c and not is_valid_country(c):
             raise HTTPException(status_code=400, detail="Pick a country from the list")
+        lock = db.get(CountryLock, user.id)
+        if lock and c != lock.country:
+            raise HTTPException(status_code=400, detail="Your country is detected automatically and cannot be changed.")
         user.profile.country = c
 
     if data.chat_retention_days is not None:
