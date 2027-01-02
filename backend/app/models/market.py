@@ -344,3 +344,12 @@ class TradeRules(Base):
     __tablename__ = "market_trade_rules"
     id: Mapped[str] = mapped_column(String(8), primary_key=True)
     text: Mapped[str] = mapped_column(String(4000), default="", nullable=False)
+
+
+class WholesaleVendor(Base):
+    """A China wholesale vendor an admin checked. Only approved sellers can see them."""
+    __tablename__ = "market_wholesale_vendors"
+    shop_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    min_order: Mapped[int] = mapped_column(nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
+    checked_until: Mapped[str] = mapped_column(String(10), nullable=False)   # must be re-checked after this day

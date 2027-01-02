@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from app.models.market import CountryLock, Shop, TradeRules
+from app.models.market import CountryLock, Shop, TradeRules, WholesaleVendor
 from app.models.user import User
 from app.services import market_trust as trust
 
@@ -12,7 +12,7 @@ AFRICA = set("DZ AO BJ BW BF BI CV CM CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM 
 ASIA = set("AF AM AZ BH BD BT BN KH CN GE HK IN ID IR IQ IL JP JO KZ KW KG LA LB MO MY MV MN MM NP KP OM PK PS PH QA SA "
            "SG KR LK SY TW TJ TH TL TR TM AE UZ VN YE".split())
 REGIONS = {"AFRICA": AFRICA, "ASIA": ASIA}
-DEFAULT = "AFRICA > ASIA"
+DEFAULT = ""
 
 
 def lock_country(db, user_id: str, detected: str) -> None:
@@ -55,8 +55,17 @@ def blocked(db, buyer: str, seller: str) -> bool:
     return buyer != seller and any(hit(buyer, a) and hit(seller, b) for a, b in parse(rules_text(db)))
 
 
-def can_see(db, buyer: str, shop: Shop, held=None) -> bool:
-    """Same country: always. Another country: only green-badge shops, and only if no rule blocks it."""
+def is_seller(db, user_id: str) -> bool:
+    """An approved shop that is not itself a wholesale vendor."""
+    vendors = {i for (i,) in db.query(WholesaleVendor.shop_id)}
+    return any(i not in vendors for (i,) in db.query(Shop.id).filter(Shop.owner_id == user_id, Shop.status == "approved"))
+
+
+def can_see(db, buyer: str, shop: Shop, user_id: str, held=None) -> bool:
+    """Vendors: sellers only. Same country: always. Abroad: green-badge shops that no rule blocks."""
+    vendor = db.get(WholesaleVendor, shop.id)
+    if vendor:
+        return vendor.checked_until >= date.today().isoformat() and is_seller(db, user_id)
     if buyer and shop.country == buyer:
         return True
     if blocked(db, buyer, shop.country):
@@ -66,5 +75,7 @@ def can_see(db, buyer: str, shop: Shop, held=None) -> bool:
 
 def hidden_shop_ids(db, user_id: str, buyer: str) -> list[str]:
     held = trust.held_ids(db)
-    rows = db.query(Shop).filter(Shop.status == "approved", Shop.owner_id != user_id, Shop.country != buyer).all()
-    return [s.id for s in rows if not can_see(db, buyer, s, held)]
+    vendors = db.query(WholesaleVendor.shop_id)
+    rows = db.query(Shop).filter(Shop.status == "approved", Shop.owner_id != user_id,
+                                 (Shop.country != buyer) | Shop.id.in_(vendors)).all()
+    return [s.id for s in rows if not can_see(db, buyer, s, user_id, held)]

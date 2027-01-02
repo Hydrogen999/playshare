@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.routers import market_chat
 from app.services import geo_rules
+from app.models.market import WholesaleVendor
 from app.database import get_db
 from app.deps import get_current_user
 from app.models.market import Receipt, Sale, ShopBilling, DigitalFile, GiftCard, GiftProduct, GiftUse, BuyerRating, OrderItem, Stock, PodShop, CouponUse, Order, Product, Review, SavedItem, Shop, ShopAccount
@@ -51,7 +52,7 @@ class AccountIn(BaseModel):
 
 class OrderIn(BaseModel):
     product_id: str
-    quantity: int = Field(1, ge=1, le=100)
+    quantity: int = Field(1, ge=1, le=10000)
     address: str = Field("", max_length=300)
     phone: str = Field("", max_length=20)
     coupon: str = Field("", max_length=20)
@@ -179,8 +180,13 @@ def _place(data: OrderIn, bg: BackgroundTasks, me: User, db: Session):
     why = check_interaction(db, me.id, s.owner_id, "message")
     if why:
         raise HTTPException(403, why)
-    if not geo_rules.can_see(db, (me.profile.country if me.profile else "") or "", s):
+    if not geo_rules.can_see(db, (me.profile.country if me.profile else "") or "", s, me.id):
         raise HTTPException(403, "This seller does not sell to your country.")
+    vendor = db.get(WholesaleVendor, s.id)
+    if vendor and data.quantity < vendor.min_order:
+        raise HTTPException(400, f"This vendor sells in bulk: order at least {vendor.min_order}.")
+    if vendor and data.pod:
+        raise HTTPException(409, "Pay on delivery is not available from vendors.")
     a = db.get(ShopAccount, s.id)
     virtual = db.get(DigitalFile, p.id) is not None
     gift = db.get(GiftProduct, p.id)
@@ -256,6 +262,7 @@ def mine(peer: str = "", me: User = Depends(get_current_user), db: Session = Dep
     products = dict(db.query(OrderItem.order_id, OrderItem.product_id).filter(OrderItem.order_id.in_(ids)).all())
     pictures = {p.id: (p.image_url, s.country) for p, s in db.query(Product, Shop)
                 .join(Shop, Shop.id == Product.shop_id).filter(Product.id.in_(list(products.values())))}
+    wholesale = {o.id: v.currency for o in orders if (v := db.get(WholesaleVendor, o.shop_id))}
     files = {i for (i,) in db.query(DigitalFile.product_id)}
     gift_products = {i for (i,) in db.query(GiftProduct.product_id)}
     cards = {c.order_id: c for c in db.query(GiftCard).filter(GiftCard.order_id.in_(ids))}
@@ -267,7 +274,7 @@ def mine(peer: str = "", me: User = Depends(get_current_user), db: Session = Dep
             out["actions"] = [a for a in out["actions"] if a != "ship"]
         card = cards.get(o.id) if o.buyer_id == me.id else None
         image, country = pictures.get(pid, ("", "NG"))
-        return {**out, "image_url": image, "country": country, "file": o.buyer_id == me.id and pid in files and o.status in ("confirmed", "received", "disputed"),
+        return {**out, "image_url": image, "country": country, "currency": wholesale.get(o.id, ""), "file": o.buyer_id == me.id and pid in files and o.status in ("confirmed", "received", "disputed"),
                 "gift_code": f"{card.code} · balance {card.balance:,}" if card else ""}
 
     return [{**extras(o),

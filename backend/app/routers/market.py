@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
-from app.models.market import BuyerState, TradeRules
+from datetime import date, timedelta
+from sqlalchemy.orm import object_session
+from app.models.market import BuyerState, TradeRules, WholesaleVendor
 from app.services import geo_rules
 from app.database import get_db
 from app.deps import get_current_user
@@ -58,6 +60,12 @@ class DecideIn(BaseModel):
     note: str = Field("", max_length=200)
 
 
+def _bulk(s: Shop) -> dict:
+    db = object_session(s)
+    v = db.get(WholesaleVendor, s.id) if db else None
+    return {"min_order": v.min_order, "currency": v.currency} if v else {}
+
+
 def _country(user: User) -> str:
     return (user.profile.country if user.profile else "") or ""
 
@@ -80,6 +88,7 @@ def _doc_kinds(db: Session, shop_id: str) -> list[str]:
 def _product_out(p: Product, s: Shop, username: str) -> dict:
     return {"id": p.id, "name": p.name, "description": p.description, "category": p.category,
             "price": p.price, "image_url": p.image_url, "shop_name": s.name, "country": s.country,
+            **_bulk(s),
             "state": s.state, "shop_id": s.id, "seller_id": s.owner_id, "seller_username": username}
 
 
@@ -173,7 +182,51 @@ def set_where(data: StateIn, me: User = Depends(get_current_user), db: Session =
     return {"ok": True}
 
 
-class RulesIn(BaseModel):
+@router.get("/market/vendors")
+def vendors(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not geo_rules.is_seller(db, me.id):
+        raise HTTPException(403, "China Vendors is for approved sellers only.")
+    rows = (db.query(WholesaleVendor, Shop).join(Shop, Shop.id == WholesaleVendor.shop_id)
+            .filter(Shop.status == "approved", WholesaleVendor.checked_until >= date.today().isoformat()).all())
+    hidden = set(blocked_ids(db, me.id))
+    return [{"shop_id": s.id, "name": s.name, "about": s.about, "state": s.state, "min_order": v.min_order,
+             "currency": v.currency} for v, s in rows if s.owner_id not in hidden and s.id not in trust.held_ids(db)]
+
+
+class VendorIn(BaseModel):
+    shop_id: str
+    min_order: int = Field(0, ge=0, le=10000)      # 0 removes the vendor
+    currency: str = Field("USD", pattern="^(USD|CNY)$")
+
+
+@router.get("/admin/market/vendors")
+def admin_vendors(ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+    have = {v.shop_id: v for v in db.query(WholesaleVendor)}
+    rows = db.query(Shop).filter(Shop.status == "approved", (Shop.country == "CN") | Shop.id.in_(list(have))).all()
+    return [{"shop_id": s.id, "name": s.name, "state": s.state, "about": s.about,
+             "min_order": have[s.id].min_order if s.id in have else 0,
+             "currency": have[s.id].currency if s.id in have else "USD",
+             "checked_until": have[s.id].checked_until if s.id in have else ""} for s in rows]
+
+
+@router.post("/admin/market/vendors")
+def set_vendor(data: VendorIn, ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+    ctx.require_fresh()
+    s = db.get(Shop, data.shop_id)
+    if not s or s.status != "approved" or s.country != "CN":
+        raise HTTPException(400, "Only an approved shop in China can be a vendor.")
+    old = db.get(WholesaleVendor, s.id)
+    if data.min_order == 0:
+        if old:
+            db.delete(old)
+    else:
+        db.merge(WholesaleVendor(shop_id=s.id, min_order=data.min_order, currency=data.currency,
+                                 checked_until=(date.today() + timedelta(days=90)).isoformat()))
+    db.commit()
+    return {"ok": True}
+
+
+class TradeRulesIn(BaseModel):
     text: str = Field("", max_length=4000)
 
 
@@ -183,7 +236,7 @@ def get_rules(ctx: AdminContext = Depends(require_perm("reports.resolve")), db: 
 
 
 @router.post("/admin/market/trade-rules")
-def set_rules(data: RulesIn, ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
+def set_rules(data: TradeRulesIn, ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
     ctx.require_fresh()
     try:
         geo_rules.parse(data.text)
@@ -243,6 +296,8 @@ def browse(category: str = "", mine: bool = False, saved: str = "", search: str 
         closed = geo_rules.hidden_shop_ids(db, me.id, _country(me))
         if closed:
             q = q.filter(Shop.id.notin_(closed))
+    if not mine and not shop:      # wholesale stock is only listed inside China Vendors
+        q = q.filter(Shop.id.notin_(db.query(WholesaleVendor.shop_id)))
     home = db.get(BuyerState, me.id)
     near = func.lower(Shop.state) == (home.state.lower() if home else "")
     local_first = case(((Shop.country == _country(me)) & near, 0), (Shop.country == _country(me), 1), else_=2)
@@ -559,7 +614,7 @@ def storefront(shop_id: str, me: User = Depends(get_current_user), db: Session =
     hidden = bool(s) and not mine and (s.id in billing.overdue_shop_ids(db) or s.owner_id in blocked_ids(db, me.id))
     if not s or s.status != "approved" or not owner or owner.is_banned or hidden:
         raise HTTPException(404, "This store is not available.")
-    if not mine and not geo_rules.can_see(db, _country(me), s):
+    if not mine and not geo_rules.can_see(db, _country(me), s, me.id):
         raise HTTPException(404, "This store is not available in your country.")
     collections = [n for (n,) in db.query(CollectionItem.name).join(Product, Product.id == CollectionItem.product_id)
                    .filter(Product.shop_id == s.id).distinct().order_by(CollectionItem.name)]

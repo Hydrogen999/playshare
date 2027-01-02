@@ -474,6 +474,7 @@ const PAGES = [["overview", "Overview", "\u{1F4CA}", "overview.read"], ["users",
   ["flags", "Safety flags", "\u{1F6A8}", "chats.review"],
   ["numbers", "Safety numbers", "\u{1F4CF}", "overview.read"],
   ["trade", "Country rules", "\u{1F30D}", "reports.resolve"],
+  ["vendors", "China vendors", "\u{1F3ED}", "reports.resolve"],
   ["growth", "Growth", "\u{1F4C8}", "overview.read"],
   ["challenge", "Daily Challenge", "\u{1F3C6}", "content.read"],
   ["communities", "Communities", "\u{1F46A}", "content.read"],
@@ -654,6 +655,8 @@ async function show(p) {
     } else if (p === "numbers") { $("view").innerHTML = viewNumbers(await api("/safety/admin/numbers"));
     } else if (p === "trade") { const r = await api("/admin/market/trade-rules");
       $("view").innerHTML = '<div class="card"><p class="muted">One rule per line: buyers &gt; sellers. Use AFRICA, ASIA or a 2-letter country code. Example: GH &gt; CN</p><textarea id="tradeText" rows="8" style="width:100%">' + esc(r.text) + '</textarea><button class="btn sm" data-tradesave="1" style="margin-top:10px">Save rules</button></div>';
+    } else if (p === "vendors") { const list = await api("/admin/market/vendors");
+      $("view").innerHTML = '<div class="card muted" style="margin-bottom:12px">Verify only after checking the business licence, ID, a live video call showing the goods, and a small test order. Verification lasts 90 days.</div>' + (list.length ? list.map((v) => `<div class="card" style="margin-bottom:12px"><b>${esc(v.name)}</b> <span class="muted">${esc(v.state)}. ${v.checked_until ? "Verified until " + esc(v.checked_until) : "Not a vendor yet"}</span><div class="muted">${esc(v.about)}</div><div class="row" style="margin-top:8px">Minimum order <input id="moq-${esc(v.shop_id)}" type="number" min="1" value="${num(v.min_order) === "0" ? 10 : v.min_order}" style="width:90px"><select id="cur-${esc(v.shop_id)}"><option${v.currency === "USD" ? " selected" : ""}>USD</option><option${v.currency === "CNY" ? " selected" : ""}>CNY</option></select><button class="btn sm" data-vendor="${esc(v.shop_id)}">Verify</button><button class="btn ghost sm" data-vendor="${esc(v.shop_id)}" data-remove="1">Remove</button></div></div>`).join("") : '<div class="card empty">No approved shops in China yet.</div>');
     } else if (p === "levels") { $("view").innerHTML = await viewLevels();
     } else if (p === "growth") { $("view").innerHTML = await viewGrowth();
     } else if (p === "challenge") { $("view").innerHTML = await viewDailyChallenge();
@@ -1105,7 +1108,7 @@ async function submitStepUp() {
 function cancelStepUp() { $("stepLayer").innerHTML = ""; const p = stepPending; stepPending = null; if (p) p.reject(new ApiError(0, "Cancelled.")); }
 
 document.addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-tradesave],[data-flagopen],[data-flagclose],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
+  const t = ev.target.closest("[data-page],[data-go],[data-close],[data-user],[data-app],[data-filter],[data-pg],[data-vstatus],[data-ban],[data-unban],[data-act],[data-doc],[data-rres],[data-aisort],[data-vendor],[data-tradesave],[data-flagopen],[data-flagclose],[data-seckind],[data-allsessions],[data-revoke],[data-resetmfa],[data-removeadmin],[data-addadmin],[data-stepok],[data-stepcancel],[data-downloadcodes],[data-grantpick],[data-grantgo]");
   if (!t) return;
   const d = t.dataset;
   try {
@@ -1153,6 +1156,10 @@ document.addEventListener("click", async (ev) => {
     if (d.tradesave) {
       await api("/admin/market/trade-rules", { method: "POST", body: { text: $("tradeText").value } });
       return toast("Saved", "ok");
+    }
+    if (d.vendor) {
+      await api("/admin/market/vendors", { method: "POST", body: { shop_id: d.vendor, min_order: d.remove ? 0 : Number($("moq-" + d.vendor).value), currency: $("cur-" + d.vendor).value } });
+      toast("Saved", "ok"); return show("vendors");
     }
     if (d.aisort) {
       const x = await api("/safety/admin/reports/triage", { method: "POST" });
