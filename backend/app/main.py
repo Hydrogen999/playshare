@@ -490,6 +490,8 @@ from app.models.play_purchase import PlayIntent as _Intent  # noqa: E402
 from app.routers import pay_play as _pay_play  # noqa: E402
 app.include_router(_pay_play.router)
 from app.services import safety_watch as _safety_watch  # noqa: E402,F401  (starts the chat safety checks)
+from app.routers import crashes as _crashes  # noqa: E402
+app.include_router(_crashes.router)
 from app.routers import market_chat as _market_chat  # noqa: E402
 app.include_router(_market_chat.router)
 from app.routers import market_ai as _ai  # noqa: E402

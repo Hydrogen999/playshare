@@ -121,3 +121,15 @@ class EmailCode(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class AppCrash(Base):
+    """One kind of app error, counted. No user id and no message content."""
+    __tablename__ = "app_crashes"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    error: Mapped[str] = mapped_column(String(300), nullable=False)
+    stack: Mapped[str] = mapped_column(String(3000), default="", nullable=False)
+    version: Mapped[str] = mapped_column(String(30), default="", nullable=False)
+    platform: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    count: Mapped[int] = mapped_column(default=1, nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
