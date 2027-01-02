@@ -353,3 +353,9 @@ class WholesaleVendor(Base):
     min_order: Mapped[int] = mapped_column(nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
     checked_until: Mapped[str] = mapped_column(String(10), nullable=False)   # must be re-checked after this day
+
+
+class VendorApplicant(Base):
+    """Signed up on the vendor web page: hidden from everyone until an admin verifies them."""
+    __tablename__ = "market_vendor_applicants"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from app.models.market import CountryLock, Shop, TradeRules, WholesaleVendor
+from app.models.market import CountryLock, Shop, TradeRules, VendorApplicant, WholesaleVendor
 from app.models.user import User
 from app.services import market_trust as trust
 
@@ -66,6 +66,8 @@ def can_see(db, buyer: str, shop: Shop, user_id: str, held=None) -> bool:
     vendor = db.get(WholesaleVendor, shop.id)
     if vendor:
         return vendor.checked_until >= date.today().isoformat() and is_seller(db, user_id)
+    if db.get(VendorApplicant, shop.owner_id):
+        return False
     if buyer and shop.country == buyer:
         return True
     if blocked(db, buyer, shop.country):
@@ -77,5 +79,5 @@ def hidden_shop_ids(db, user_id: str, buyer: str) -> list[str]:
     held = trust.held_ids(db)
     vendors = db.query(WholesaleVendor.shop_id)
     rows = db.query(Shop).filter(Shop.status == "approved", Shop.owner_id != user_id,
-                                 (Shop.country != buyer) | Shop.id.in_(vendors)).all()
+                                 (Shop.country != buyer) | Shop.id.in_(vendors) | Shop.owner_id.in_(db.query(VendorApplicant.user_id))).all()
     return [s.id for s in rows if not can_see(db, buyer, s, user_id, held)]

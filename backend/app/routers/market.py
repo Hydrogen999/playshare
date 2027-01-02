@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from datetime import date, timedelta
 from sqlalchemy.orm import object_session
-from app.models.market import BuyerState, TradeRules, WholesaleVendor
+from app.models.market import BuyerState, TradeRules, VendorApplicant, WholesaleVendor
 from app.services import geo_rules
 from app.database import get_db
 from app.deps import get_current_user
@@ -182,6 +182,15 @@ def set_where(data: StateIn, me: User = Depends(get_current_user), db: Session =
     return {"ok": True}
 
 
+@router.post("/market/vendor-applicant")
+def vendor_applicant(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if db.query(Shop.id).filter(Shop.owner_id == me.id, Shop.status == "approved").first():
+        raise HTTPException(409, "This account already sells on Zuno. Use a new account for wholesale.")
+    db.merge(VendorApplicant(user_id=me.id))
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/market/vendors")
 def vendors(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not geo_rules.is_seller(db, me.id):
@@ -202,7 +211,7 @@ class VendorIn(BaseModel):
 @router.get("/admin/market/vendors")
 def admin_vendors(ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
     have = {v.shop_id: v for v in db.query(WholesaleVendor)}
-    rows = db.query(Shop).filter(Shop.status == "approved", (Shop.country == "CN") | Shop.id.in_(list(have))).all()
+    rows = db.query(Shop).filter(Shop.status == "approved", (Shop.country == "CN") | Shop.id.in_(list(have)) | Shop.owner_id.in_(db.query(VendorApplicant.user_id))).all()
     return [{"shop_id": s.id, "name": s.name, "state": s.state, "about": s.about,
              "min_order": have[s.id].min_order if s.id in have else 0,
              "currency": have[s.id].currency if s.id in have else "USD",
@@ -213,13 +222,14 @@ def admin_vendors(ctx: AdminContext = Depends(require_perm("reports.resolve")), 
 def set_vendor(data: VendorIn, ctx: AdminContext = Depends(require_perm("reports.resolve")), db: Session = Depends(get_db)):
     ctx.require_fresh()
     s = db.get(Shop, data.shop_id)
-    if not s or s.status != "approved" or s.country != "CN":
+    if not s or s.status != "approved" or not (s.country == "CN" or db.get(VendorApplicant, s.owner_id)):
         raise HTTPException(400, "Only an approved shop in China can be a vendor.")
     old = db.get(WholesaleVendor, s.id)
     if data.min_order == 0:
         if old:
             db.delete(old)
     else:
+        s.country = "CN"          # the admin has checked where they are
         db.merge(WholesaleVendor(shop_id=s.id, min_order=data.min_order, currency=data.currency,
                                  checked_until=(date.today() + timedelta(days=90)).isoformat()))
     db.commit()

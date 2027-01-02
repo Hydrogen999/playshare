@@ -398,6 +398,11 @@ from app.routers import pay_return as _pay_return  # noqa: E402
 app.include_router(_pay_return.router)
 
 
+@app.get("/vendor")
+def vendor_page():
+    return _serve("vendor.html")
+
+
 @app.get("/support")
 def support_page():
     return _serve("support.html")

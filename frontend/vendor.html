@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zuno Vendors 供应商</title>
+<style>
+body{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;max-width:640px;margin:0 auto;padding:16px;background:#f6f8f6;color:#15231a}
+section{background:#fff;border:1px solid #dfe6df;border-radius:12px;padding:14px;margin:12px 0}
+input,textarea,select,button{font:inherit;box-sizing:border-box;width:100%;padding:10px;margin:5px 0;border-radius:8px;border:1px solid #bbc8bd}
+button{background:#17663a;color:#fff;border:0;cursor:pointer}button.alt{background:#e5ece6;color:#15231a}
+#msg{position:sticky;top:0;background:#fff3cd;padding:10px;border-radius:8px}#msg:empty{display:none}label{font-size:14px}
+</style></head><body>
+<h2>Zuno China Vendors 中国供应商</h2>
+<p>Sell in bulk to checked sellers. Zuno does not hold money or ship goods.<br>向认证卖家批发销售。Zuno 不代收货款，也不负责运输。</p>
+<div id="msg" role="status"></div><div id="app"></div>
+<script>
+const $=(i)=>document.getElementById(i), val=(i)=>$(i).value.trim();
+const esc=(s)=>String(s??"").replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let token=localStorage.getItem("zv")||"", chatWith="";
+const say=(t)=>{$("msg").textContent=t};
+async function api(path,body,method){
+  const file=body instanceof FormData;
+  const r=await fetch("/api/v1"+path,{method:method||(body?"POST":"GET"),headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body&&!file?{"Content-Type":"application/json"}:{})},body:body?(file?body:JSON.stringify(body)):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401){token="";localStorage.removeItem("zv");render()}
+  if(!r.ok) throw new Error(typeof j.detail==="string"?j.detail:"Please check what you typed 请检查填写内容");
+  return j;
+}
+const field=(id,label,type="text")=>`<label for="${id}">${label}</label><input id="${id}" type="${type}">`;
+const filePick=(id,label)=>`<label for="${id}">${label}</label><input id="${id}" type="file" accept="image/jpeg,image/png,image/webp">`;
+function upload(path,id){const f=$(id).files[0]; if(!f) throw new Error("Choose a photo 请选择图片"); const d=new FormData(); d.append("file",f); return api(path,d)}
+const btn=(a,label,extra="")=>`<button data-a="${a}" ${extra}>${label}</button>`;
+
+async function render(){
+  if(!token){$("app").innerHTML=`<section><h3>Sign in or create account 登录或注册</h3>${field("email","Email 邮箱","email")}${field("pass","Password (8+) 密码","password")}${btn("login","Sign in 登录")}
+    <hr>${field("user","Username, new accounts only (letters, numbers) 用户名")}${btn("code","Email me a code 发送验证码",'class="alt"')}${field("code","Email code 验证码")}<label><input type="checkbox" id="adult" style="width:auto"> I am 18+ and accept the <a href="/privacy">privacy policy</a> 我已年满18岁并同意隐私政策</label>${btn("register","Create account 注册")}</section>`;return}
+  const me=await api("/market/shop/me"), s=me.shop, docs=me.documents||[];
+  let h="";
+  if(!s||s.status==="rejected") h=`<section><h3>1. Your business 企业信息</h3>${s?"<p>"+esc(s.note)+"</p>":""}${field("name","Business name 企业名称")}${field("about","What you sell (10+ letters) 主营产品")}${field("state","Province 省份")}${field("reg","Business licence number 营业执照号")}${field("idn","ID number 身份证件号")}${field("phone","Phone, with +86 电话","tel")}
+    <label><input type="checkbox" id="rules" style="width:auto"> I accept the seller rules 我接受卖家规则</label>${btn("apply","Send 提交")}</section>`;
+  else if(s.status!=="approved") h=`<section><h3>2. Documents 证件</h3><p>Status 状态: ${esc(s.status)}. Only the Zuno team sees these. 仅 Zuno 团队可见。</p>
+    ${[["id","ID card or passport 身份证或护照"],["selfie","Selfie 本人自拍"],["cac","Business licence 营业执照"]].map(([k,l])=>filePick("d-"+k,l+(docs.includes(k)?" ✔":""))+btn("doc","Upload 上传",`data-k="${k}"`)).join("")}<p>We will email you about a video call and a small test order. 我们会通过邮件安排视频核验和试单。</p></section>`;
+  else{
+    const [orders,chats]=await Promise.all([api("/market/orders"),api("/market/chats")]);
+    h=`<section><p><b>${esc(s.name)}</b> approved 已通过. Sellers see your goods after Zuno verifies you as a vendor. 通过供应商认证后卖家才能看到商品。</p></section>
+    <section><h3>Bank account 收款账户</h3>${field("bank","Bank 银行")}${field("number","Account number 账号")}${field("holder","Account name 户名")}${btn("account","Save 保存")}</section>
+    <section><h3>Add product 添加商品</h3>${filePick("photo","Photo 图片")}${field("pname","Name (English) 商品英文名称")}<label for="desc">Description 描述</label><textarea id="desc"></textarea>${field("price","Price for ONE item, whole number, in USD 单价（整数，美元）","number")}<label for="cat">Category 类别</label><select id="cat">${["fashion","electronics","food","beauty","furniture","other"].map((c)=>`<option>${c}</option>`).join("")}</select>${btn("product","Post 发布")}</section>
+    <section><h3>Orders 订单</h3>${orders.filter((o)=>o.role==="seller").map((o)=>`<p><b>${esc(o.product_name)}</b> x${esc(o.quantity)}, ${esc(o.total)}<br>${esc(o.status)}<br>${esc(o.address)} ${esc(o.phone)}</p>${o.receipt_url?btn("receipt","See receipt 查看付款凭证",`class="alt" data-k="${esc(o.id)}"`):""}${o.actions.map((a)=>btn("order",({confirm:"Money received 已收款",not_found:"Money not received 未收到款",ship:"Goods sent 已发货",release:"Cancel unpaid order 取消未付款订单",refused:"Buyer refused 买家拒收"})[a]||esc(a),`data-k="${esc(o.id)}" data-x="${esc(a)}"`)).join("")}<hr>`).join("")||"<p>No orders 暂无订单</p>"}</section>
+    <section><h3>Messages 消息</h3>${chats.map((c)=>btn("open",esc(c.username)+(c.unread?" ("+esc(c.unread)+")":""),`class="alt" data-k="${esc(c.user_id)}"`)).join("")||"<p>No messages 暂无消息</p>"}<div id="thread"></div></section>`;
+  }
+  $("app").innerHTML=h+btn("out","Sign out 退出",'class="alt"');
+  if(chatWith&&$("thread")) thread();
+}
+async function thread(){
+  const list=await api("/market/chat/"+chatWith);
+  $("thread").innerHTML=list.map((m)=>`<p>${m.sender_id===chatWith?"Buyer 买家":"You 我"}: ${esc(m.content||"[photo 图片]")}</p>`).join("")+`<textarea id="reply" aria-label="Reply 回复"></textarea>`+btn("send","Send 发送");
+}
+document.addEventListener("click",async(e)=>{
+  const b=e.target.closest("[data-a]"); if(!b) return; const a=b.dataset.a,k=b.dataset.k; b.disabled=true; say("");
+  try{
+    if(a==="login"||a==="register"){
+      if(a==="register"&&!$("adult").checked) throw new Error("Please confirm you are 18+ 请确认已满18岁");
+      const r=await api("/auth/"+a,a==="login"?{email:val("email"),password:$("pass").value}:{email:val("email"),password:$("pass").value,username:val("user"),email_code:val("code")||null});
+      token=r.access_token;localStorage.setItem("zv",token);if(a==="register")await api("/market/vendor-applicant",{});
+    }
+    else if(a==="code"){await api("/auth/email/send-code",{email:val("email")});say("Code sent 验证码已发送");return}
+    else if(a==="out"){token="";chatWith="";localStorage.removeItem("zv")}
+    else if(a==="apply"){await api("/market/vendor-applicant",{});await api("/market/shop",{name:val("name"),about:val("about"),state:val("state"),reg_number:val("reg"),id_number:val("idn"),phone:val("phone"),accept_rules:$("rules").checked})}
+    else if(a==="doc"){await upload("/market/shop/documents/"+k,"d-"+k)}
+    else if(a==="account"){await api("/market/account",{bank:val("bank"),number:val("number"),holder:val("holder")});say("Saved 已保存");return}
+    else if(a==="product"){const u=await upload("/media","photo");await api("/market/products",{name:val("pname"),description:val("desc"),category:val("cat"),price:parseInt(val("price"),10),image_url:u.url});say("Posted 已发布")}
+    else if(a==="order"){if(!confirm("Are you sure? 确定吗？"))return;await api("/market/orders/"+k+"/"+b.dataset.x,{})}
+    else if(a==="receipt"){const r=await fetch("/api/v1/market/orders/"+k+"/receipt",{headers:{Authorization:"Bearer "+token}});if(!r.ok)throw new Error("No receipt 无凭证");location.assign(URL.createObjectURL(await r.blob()));return}
+    else if(a==="open"){chatWith=k;await thread();return}
+    else if(a==="send"){await api("/market/chat/"+chatWith,{content:val("reply")});await thread();return}
+    await render();
+  }catch(err){say(err.message)}
+  finally{b.disabled=false}
+});
+render().catch((e)=>say(e.message));
+</script></body></html>
